@@ -92,12 +92,15 @@ function listen(){
  if(playing.value>=0){stop();return}
  if(!score.value.notes.length||recording.value)return
  stop();selected.value=-1;message.value=''
+ let due=performance.now()
  function tick(i:number){
   if(disposed||document.hidden)return stop()
   const note=score.value.notes[i]
   if(!note){playing.value=-1;return}
   playing.value=i;tone(note.pitch);show(i)
-  timer=window.setTimeout(()=>tick(i+1),Math.round(intervalMs(score.value.bpm)*note.steps))
+  const now=performance.now()
+  due=Math.max(due,now-50)+intervalMs(score.value.bpm)*note.steps
+  timer=window.setTimeout(()=>tick(i+1),Math.max(0,due-now))
  }
  tick(0)
 }
@@ -196,13 +199,14 @@ onBeforeUnmount(()=>{disposed=true;stop();document.removeEventListener('keydown'
 .mb-tunes button,.mb-tools button:nth-child(-n+2),.mb-edit span,.mb-confirm span{flex:1;text-align:center}
 .mb-row .mb-rec{width:12px;height:12px;fill:#ff9589;color:#ffb5a2}
 .mb-row button[aria-pressed=true],.mb-strip button.active{background:#ffcf8030!important;border-color:#ffc97977!important;color:var(--gold);opacity:1}
-.mb-strip{display:flex;position:relative;align-items:center;gap:5px;background:#061b2b99;min-height:62px;border-radius:17px;padding:7px;overflow-x:auto;touch-action:pan-x pan-y;scrollbar-width:thin}
+.mb-strip{scrollbar-width:none;display:flex;position:relative;align-items:center;gap:5px;background:#061b2b99;min-height:62px;border-radius:17px;padding:7px;overflow-x:auto;touch-action:pan-x pan-y}
+.mb-strip::-webkit-scrollbar{display:none}
 .mb-strip span{font-size:12px;color:#cedee6;text-align:center;width:100%}
 .mb .mb-strip button{display:flex;flex-direction:column;gap:3px;min-width:42px;border-radius:12px;padding:0;animation:mb-rise .18s ease-out}
 .mb-strip i{height:3px;background:#9bd7d1;border-radius:8px}
 .mb-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 .mb .mb-keys button{min-width:0;min-height:74px;padding:0 1px;display:flex;flex-direction:column;border-radius:9px 9px 18px 18px;color:#1c394b;font-weight:600;background:linear-gradient(#fff7df,#f0d8ad)!important;box-shadow:inset 0 -4px 0 #af8c61!important;touch-action:manipulation;transition:transform .1s}
-.mb-keys button small{color:#344d55;font-size:11px}
+.mb-keys button small{letter-spacing:normal;color:#344d55;font-size:11px}
 .mb .mb-keys button.lit{opacity:1;transform:translateY(3px);background:#ffd182!important;box-shadow:inset 0 -2px 0 #ae7748,0 0 12px #ffc87e44!important}
 .mb-hint{font-size:12px;color:#c5d6e5}
 .mb .mb-warning{color:#ffb5a2}

@@ -4,6 +4,17 @@ const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:chil
 process.chdir(__dirname)
 const {createCanvas,Path2D,loadImage,GlobalFonts}=require('../.runtime/film/node_modules/@napi-rs/canvas')
 const publicDir='../web/public/',tmp='../.runtime/film/'
+const eve=process.argv.includes('--eve')
+const release=eve?'Everpine-Eve':'Everpine-Launch'
+const inkFace=eve?'Everpine Brush':'KaiTi'
+let frame3D
+async function renderAt(t){
+ const f=Math.round(t*FPS)
+ if(eve && (f<=97 || (f>=312&&f<=366) || (f>=819&&f<=960))){
+  frame3D=await loadImage(fs.readFileSync(tmp+'eve/'+f+'.png'))
+ }else frame3D=undefined
+ return shot(t)
+}
 const W=1920,H=1080,FPS=30,pi=Math.PI,tau=2*pi
 const {sin,cos,exp,pow,abs,sqrt}=Math
 const clip=x=>Math.max(0,Math.min(x,1)),lerp=(x,y,t)=>x+(y-x)*t,unit=(a,b,t)=>clip((t-a)/(b-a)),ss=u=>u*u*(3-2*u),e=(a,b,t)=>ss(unit(a,b,t)),smo=(a,b,t)=>{let u=unit(a,b,t);return u*u*u*(10+u*(6*u-15))},out=(a,b,t)=>1-pow(1-unit(a,b,t),3),pulse=(t,p,w)=>exp(-(((t-p)/w)**2)),mod=(x,m)=>(x%m+m)%m
@@ -221,8 +232,8 @@ function end(t){
  })
  type('Everpine',960,462,169,'Baskerville Old Face',milky,4,30.26,.074,1.12)
  const a=e(30.99,32.09,t)
- alpha(a,()=>{for(const z of [-1,1])path2([[960+z*104,636],[960+z*(114+224*a),636]],grad(960,636,960+z*342,636,['#ffdf9a','#ffdf9a00']),1.7);print('冬枝',960,635,72,'Brush',gold,9)})
- type('把祝福挂在冬枝上',960,758,49,'SimSun','#fff6e2',8,31.34,.086,.81)
+ alpha(a,()=>{for(const z of [-1,1])path2([[960+z*104,636],[960+z*(114+224*a),636]],grad(960,636,960+z*342,636,['#ffdf9a','#ffdf9a00']),1.7);print('冬枝',960,635,eve?97:72,eve?inkFace:'Brush',gold,9)})
+ type('把祝福挂在冬枝上',960,758,eve?61:49,eve?'STXingkai':'SimSun','#fff6e2',8,31.34,.086,.81)
  alpha(e(31.94,32.94,t),()=>print('everpine.daott.com',960,854,38,'Georgia','#ffdeac',2))
  alpha(e(32.12,33.1,t),()=>{
  print('daotie & Codex',960,965,29,'Georgia','#e2e8ec',1.4)
@@ -259,7 +270,7 @@ function lead(x,y,title,sub,from,to,key){
  alpha(a,()=>pose(x,y+(1-a)*33,1,0,()=>{
   print(key,0,-106,28,'Georgia',gold,5)
   rule(0,-59,a,101)
-  lineText(title,0,37,84,'KaiTi')
+  lineText(title,0,37,eve?98:84,inkFace)
   alpha(e(from+.17,from+.65,time),()=>lineText(sub,0,145,38,'Microsoft YaHei','#ffe7b9'))
  }))
 }
@@ -268,7 +279,31 @@ function sceneBase(k,t,reverse=false){
  fill(grad(reverse?W:0,10,reverse?0:W,20,['#041127f2','#031532cd','#06183c44']))
  sky(t);shade(.46)
 }
+function snowDome(t){
+ bg('aurora',1.14-.019*t,8*t-28,0)
+ fill(grad(0,0,W,H,['#061125ef','#0511268c','#0a1f3787']))
+ sky(t)
+ const x=1353,y=547,r=502
+ glow(x,892,686,.68,2,146)
+ glow(x,y,804,.3,2)
+ const rim=g.createRadialGradient(x,y,302,x,y,r)
+ for(const [k,col] of [[0,'#def4ff00'],[.65,'#d7f0ff08'],[.95,'#d5eaff38'],[1,'#e1f7ff14']])rim.addColorStop(k,col)
+ dot(x,y,r,rim)
+ g.drawImage(frame3D,x-r+22,y-r+8,r*2-44,r*2-44)
+ ring(x,y,r,'#c9eeff65',1.5)
+ ring(x,y,r-12,'#dcf7ff77',4.2,3.54,4.14)
+ ring(x,y,r-17,'#dcf7ff55',2.2,3.73,3.99)
+ ring(x,y,r-9,'#def6ff88',3.3,5.63,6.09)
+ dust(t,x,y,702,735,.31)
+ const fn=v=>[89+v*747,326-91*sin(pi*v)+12*sin(tau*v)]
+ trail(fn,smo(-.1,1.35,t),.28,.82,1-e(.94,1.55,t))
+ type('Everpine',458,472,157,'Baskerville Old Face',milky,3,.04,.05,.79)
+ type('冬枝',458,630,117,inkFace,gold,9,.36,.15,.65)
+ type('种一棵树，收朋友的来信',458,777,42,'Microsoft YaHei',milky,2,.75,.031,.51)
+ shade(.48)
+}
 function coldOpen(t){
+ if(eve)return snowDome(t)
  bg('aurora',1.14-.019*t,8*t-28,0)
  fill(grad(0,0,0,H,['#020f2396','#08183248','#04152834']));sky(t)
  const fn=v=>[960-1050*(1-v)+172*sin(2*pi*v),259-182*sin(2*pi*v)+177*sin(pi*v)]
@@ -317,22 +352,33 @@ function charms(t){
  post(t)
  const u=out(8.7,9.73,t),lock=smo(10,11.31,t)
  const path=v=>[960+v*250,500+v*v*18]
- const k=lerp(2,18,smo(8.65,11.4,t))
+ const k=lerp(2,18,smo(8.65,eve?10.82:11.4,t))
+ const reveal=eve?e(10.47,10.99,t):0
  for(let i=0;i<ornamentIDs.length;i++){
   const d=i-k;if(abs(d)>5)continue
   let [x,y]=path(d)
   const f=exp(-d*d*2)
-  alpha((.67+.33*f)*u,()=>pose(x,y+(1-u)*201,1,.086*sin(t*4+i),()=>{
+  alpha((.67+.33*f)*u*(1-reveal*(i===18?1:.76)),()=>pose(x,y+(1-u)*201,1,.086*sin(t*4+i),()=>{
    glow(0,0,192,.28+.36*f)
    sprite('orn'+ornamentIDs[i],0,0,164+128*f)
   }))
  }
- alpha(lock,()=>{
-  star(1164,410,40*lock)
-  print('热可可',960,763,57,'KaiTi',gold,5)
+ if(reveal>0)alpha(reveal,()=>{
+  const size=320+243*reveal
+  glow(960,533,388,.44)
+  g.drawImage(frame3D,960-size/2,491-size/2,size,size)
  })
- print('100',960,134,74,'Georgia',gold,5)
- lineText('款挂件，总有一款像你',960,240,54,'KaiTi')
+ alpha(lock,()=>{
+  star(eve?1196:1164,410,40*lock)
+  print('热可可',960,eve?827:763,eve?73:57,inkFace,gold,5)
+ })
+ if(eve){
+  lineText('挑一枚挂件',960,128,92,inkFace)
+  lineText('100 款挂件可选',960,227,38,'Microsoft YaHei',gold)
+ }else{
+  print('100',960,134,74,'Georgia',gold,5)
+  lineText('款挂件，总有一款像你',960,240,54,'KaiTi')
+ }
  rule(960,917,1,155)
 }
 function stationery(t,i,writing,read){
@@ -347,7 +393,17 @@ function stationery(t,i,writing,read){
   let y=-81+j*104
   alpha(.4,()=>path2([[-240,y+40],[239,y+40]],p.trim,1))
   const n=read?s.length:Math.floor(clip((writing-j*.33)*3.34)*(s.length+.1))
-  lineText(s.slice(0,n),-241,y,49,'KaiTi',p.bodyColor,false)
+  if(eve){
+   const u=read?s.length:clip((writing-j*.314)*2.87)*(s.length+.01)
+   for(let h=0;h<s.length;h++){
+    const a=clip(u-h)
+    if(a<=0)continue
+    pose(-239+h*54,y+2.6*sin(h*2.15+j),1,.039*cos(h*1.52+j),()=>{
+     if(a<1){g.beginPath();g.rect(-5,-41,66*a,82);g.clip()}
+     lineText(s[h],0,0,54,'STXingkai',p.bodyColor,false)
+    })
+   }
+  }else lineText(s.slice(0,n),-241,y,49,'KaiTi',p.bodyColor,false)
  }
  sprite('orn23',206,248,112)
 }
@@ -386,7 +442,9 @@ function branch(t){
   }))
  })
  const a=smo(16.75,18.55,t)
- const arc=v=>[32+(x-32)*v,719-193*v-361*sin(pi*v)]
+ const arc=eve
+  ?v=>[32+(x-32)*v,176+350*v**4-41*sin(pi*v)]
+  :v=>[32+(x-32)*v,719-193*v-361*sin(pi*v)]
  trail(arc,a,.22,1.1,1-e(18.45,18.86,t))
  const [xx,yy]=arc(a)
  pose(xx,yy-67,1,.18*sin(5.8*(t-18.5))*exp(-Math.max(t-18.5,0)),()=>{
@@ -396,6 +454,18 @@ function branch(t){
  })
  burst(x,526,t-18.55,359,.92)
  lead(486,454,'把祝福挂上树','私密信的正文在本机加密',16.65,20.85,'PRIVATE WISH')
+ if(eve){
+  const u=e(17.37,18.19,t)*(1-e(20.3,20.86,t))
+  alpha(u,()=>pose(486,728+22*(1-u),.95+.05*u,0,()=>{
+   g.strokeStyle='#e7c787';g.lineWidth=2;g.beginPath();g.roundRect(-155,-45,310,90,45);g.stroke()
+   const locked=e(17.88,18.62,t)
+   g.strokeStyle='#ffdc8a';g.lineWidth=5;g.lineCap='round'
+   g.beginPath();g.arc(-94,-10-7*(1-locked),14,pi,2*pi);g.lineTo(-80,-5);g.stroke()
+   g.beginPath();g.roundRect(-116,-6,44,31,7);g.fillStyle=gold;g.fill()
+   dot(-94,7,4,ink);fill(ink,-96,8,4,10)
+   lineText('私密信',29,0,37,'Microsoft YaHei',milky)
+  }))
+ }
 }
 function waitForIt(t){
  sceneBase('harbor',t)
@@ -424,6 +494,22 @@ function openLetter(t){
  dust(t,960,533,1410,886,.25)
 }
 function snowTown(t){
+ if(eve){
+  bg('aurora',1.13,29-18*(t-27.46),0)
+  fill(grad(0,0,0,H,['#00152dbf','#00152d61','#072035ce']))
+  sky(t)
+  glow(960,831,1008,.8,2,168)
+  g.drawImage(frame3D,0,0)
+  const enter=e(27.46,27.98,t)*(1-e(29.52,30.12,t))
+  alpha(enter,()=>{
+   fill(grad(0,0,746,0,['#041226ed',[.67,'#05142adc'],'#09173300']),0,0,750,H)
+   lineText('冬日小镇',304,414+(1-enter)*25,90,inkFace)
+   rule(303,501,enter,144)
+   lineText('开启同屏，和朋友碰面',307,577,38,'Microsoft YaHei',gold)
+  })
+  shade(.45)
+  return
+ }
  const local=23.79+(t-27.46)*1.48
  time=local;town(local);time=t
 }
@@ -453,6 +539,10 @@ function shot(t){
 
 async function prepare(){
  GlobalFonts.registerFromPath(publicDir+'brush.woff2','Brush')
+ if(eve){
+  const path='../web/node_modules/@fontsource/ma-shan-zheng/files/ma-shan-zheng-chinese-simplified-400-normal.woff'
+  if(!GlobalFonts.registerFromPath(path,inkFace)||!GlobalFonts.has('STXingkai'))throw Error('Missing brush or letter font')
+ }
  for(const k of ['aurora','post','solstice','capsule','harbor','chalet','bough'])img[k]=await loadImage(publicDir+k+'.webp')
  img.logo=await loadImage(Buffer.from(fs.readFileSync(publicDir+'pine.svg','utf8').replace('<svg ','<svg width="512" height="512" ')))
  img.vig=layer(800,450,()=>{
@@ -468,24 +558,29 @@ async function main(){
  await prepare();await sprites()
  if(process.argv[2]==='render'){
   const exe=process.env.FFMPEG||'ffmpeg'
-  const out=tmp+'launch.mp4'
-  const child=spawn(exe,['-v','warning','-hide_banner','-y','-f','rawvideo','-pixel_format','rgba','-video_size','1920x1080','-framerate',String(FPS),'-i','pipe:0','-i','score.wav','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:v','libx264','-preset','veryfast','-threads','4','-crf','16','-profile:v','high','-level','4.1','-g','60','-c:a','aac','-b:a','256k','-ar','48000','-movflags','+faststart','-metadata','title=Everpine 冬枝 · 平安夜的来信','-metadata','artist=daotie & Codex','-metadata','comment=everpine.daott.com',out],{stdio:['pipe','ignore','inherit'],windowsHide:true})
+  const out=tmp+(eve?'eve.mp4':'launch.mp4')
+  const child=spawn(exe,['-v','warning','-hide_banner','-y','-f','rawvideo','-pixel_format','rgba','-video_size','1920x1080','-framerate',String(FPS),'-i','pipe:0','-i','score.wav','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-c:v','libx264','-preset','veryfast','-threads','4','-crf','16','-profile:v','high','-level','4.1','-g','60','-c:a','aac','-b:a','256k','-ar','48000','-movflags','+faststart','-metadata',eve?'title=Everpine 冬枝 · 钟楼下见':'title=Everpine 冬枝 · 平安夜的来信','-metadata','artist=daotie & Codex','-metadata','comment=everpine.daott.com',out],{stdio:['pipe','ignore','inherit'],windowsHide:true})
   const done=new Promise((res,rej)=>{child.on('error',rej);child.on('close',code=>code===0?res():rej(new Error('Encoder exited '+code)))})
   let start=Date.now()
   for(let f=0;f<36*FPS;f++){
-   shot(f/FPS)
+   await renderAt(f/FPS)
    let buf=Buffer.from(cov.data())
    if(!child.stdin.write(buf))await require('node:events').once(child.stdin,'drain')
    if(f%90===0)console.log(f,'frames',(Date.now()-start)/1000,'s',Math.round(process.memoryUsage().rss/1048576),'MB')
   }
   child.stdin.end();await done
-  fs.copyFileSync(out,'Everpine-Launch.mp4')
+  fs.copyFileSync(out,release+'.mp4')
   console.log('Finished',fs.statSync(out).size)
  }else {
   const keys=[1.96,3.46,4.52,5.53,7.02,8.37,9.97,11.48,12.53,14.98,16.37,19.73,23.73,26.39,30.52,34.48]
   let sheet=createCanvas(1920,1080),c=sheet.getContext('2d');c.imageSmoothingQuality='high'
-  keys.forEach((v,i)=>c.drawImage(shot(v),i%4*480,270*Math.floor(i/4),480,270))
-  save(sheet,'Everpine-Launch.jpg')
+  if(eve)keys.splice(0,keys.length,1.96,3.55,4.52,5.74,7.23,9.97,11.46,12.53,15.08,16.36,19.73,23.73,26.39,28.74,31.35,34.48)
+  for(const [i,v] of keys.entries()){
+   const pic=await renderAt(v)
+   c.drawImage(pic,i%4*480,270*Math.floor(i/4),480,270)
+   if(eve)save(pic,tmp+'eve/proof-'+i+'.jpg')
+  }
+  save(sheet,release+'.jpg')
   console.log('Proofs generated.',process.memoryUsage().rss/1e6)
  }
 }

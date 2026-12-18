@@ -17,8 +17,11 @@ import {defineAsyncComponent} from 'vue'
 import type {Place, Station, HitTarget, Site} from './market'
 import {places} from './places'
 import {recordArrival,entries} from './journal'
+import {masteryKey,readStamps,saveStamp,type Achievement} from './mastery'
 import {games,book,album,stampKey,coop,type Game} from './life'
 import type {CampState} from './presence'
+const BakeryShift=defineAsyncComponent(()=>import('./BakeryShift.vue'))
+const bakery=ref<{escape:()=>boolean}>()
 const LifeGame=defineAsyncComponent(()=>import('./LifeGame.vue'))
 const TownJournal=defineAsyncComponent(()=>import('./TownJournal.vue'))
 const TownMusicBox=defineAsyncComponent(()=>import('./TownMusicBox.vue'))
@@ -48,18 +51,39 @@ async function loadOldHouse(tree:string){
  return result
 }
 const hint=ref(''),selected=ref<Resident>(),inside=ref<Home>(),pending=ref(false),loading=ref(true)
-const board=ref<'find'|'more'|'hall'|'actor'|'life'|'journal'|'musicBox'|''>(''),term=ref(''),favoriteOnly=ref(false),found=ref<Resident[]>(props.detail.trees)
+const board=ref<'find'|'more'|'hall'|'actor'|'life'|'journal'|'musicBox'|'bakery'|''>(''),term=ref(''),favoriteOnly=ref(false),found=ref<Resident[]>(props.detail.trees)
 const outfitKey='ep.outfit.'+v.slug+'.'+(me??'guest')
 const costume=ref(savedOutfit(outfitKey)),activity=ref<Activity>('idle')
 const placesIcon={fire:Flame,music:Music,bakery:Croissant,lake:Snowflake,forest:Trees,ridge:MountainSnow,hall:Landmark}
 const souvenirKey=stampKey(v.slug,me)
-const prizes=ref(album(souvenirKey))
+const prizes=ref(Array.from(new Set(album(souvenirKey))))
+const stampPrefix=masteryKey(v.slug,me)
+const stamps=ref(readStamps(stampPrefix,games))
+const unsavedStamps=ref(new Set<Achievement>())
+function master(id:Achievement){
+ if(stamps.value.has(id)&&!unsavedStamps.value.has(id))return
+ stamps.value.add(id)
+ if(saveStamp(stampPrefix,id))unsavedStamps.value.delete(id)
+ else unsavedStamps.value.add(id)
+}
+function syncStamps(event:StorageEvent){
+ if(event.key===null||event.key.startsWith(stampPrefix)){
+  const stored=readStamps(stampPrefix,games)
+  for(const id of unsavedStamps.value){
+   if(stored.has(id))unsavedStamps.value.delete(id)
+   else stored.add(id)
+  }
+  stamps.value=stored
+ }
+}
+onMounted(()=>window.addEventListener('storage',syncStamps))
+onBeforeUnmount(()=>window.removeEventListener('storage',syncStamps))
 const venue=ref<Place>(),game=ref<Game>(),group=ref<Station>(),camp=ref<CampState>(),awaiting=ref(false)
 const station=computed(()=>venue.value&&venue.value in coop?venue.value as Station:undefined)
 const seated=computed(()=>group.value&&camp.value?.activity===group.value&&camp.value.seat>=0?camp.value:undefined)
 function collect(prize:string){
  if(prizes.value.includes(prize))return
- prizes.value.push(prize)
+ prizes.value=Array.from(new Set([...prizes.value,...album(souvenirKey),prize]))
  try{localStorage.setItem(souvenirKey,JSON.stringify(prizes.value))}catch{notice('这次纪念品只在当前页面保留')}
 }
 function leaveGroup(){
@@ -100,6 +124,7 @@ function joinGroup(kind:Station){
 function openLife(place?:Place){
  if(transition.value||pending.value||inside.value)return
  if(group.value)endGroup()
+ if(!place&&!board.value)renderer?.cancelWalk()
  selected.value=undefined;game.value=undefined;venue.value=place;board.value='life'
 }
 function arrive(place:Place,task?:Game){
@@ -111,11 +136,14 @@ function arrive(place:Place,task?:Game){
 function travel(place:Place,task?:Game){
  if(!renderer||inside.value||pending.value||transition.value)return
  board.value='';selected.value=undefined;moveId++
- renderer.travel(place,()=>arrive(place,task))
+ renderer.travel(place,()=>{
+  if(!board.value)arrive(place,task)
+ })
 }
 function explore(target:HitTarget){
  selected.value=undefined;moveId++
  renderer?.destination(target,()=>{
+  if(board.value)return
   switch(target.kind){
    case 'bench':return
    case 'lamp':renderer?.light();openLife('hall');game.value='light';return
@@ -162,6 +190,12 @@ function chooseFace(index:number){
  closeWheel()
 }
 function shortcut(e:KeyboardEvent){
+ // A submitted order or an expired ticket can remove the focused button.
+ if(board.value&&e.target===document.body&&!e.defaultPrevented&&!e.isComposing&&!document.querySelector('dialog[open],.v-modal,.members-panel')){
+  if(e.key==='Escape'){e.preventDefault();dismiss()}
+  else if(e.key==='Tab')tabInBoard(e)
+  return
+ }
  if(e.key!=='Tab'||e.defaultPrevented||e.altKey||e.shiftKey||e.metaKey||e.ctrlKey||e.isComposing||e.repeat||wheelOpen.value)return
  if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,[contenteditable=true],[role=dialog]'))return
  openWheel()
@@ -250,9 +284,37 @@ async function play(index:number){
  if(await playNote(index)===false)notice('暂时无法播放琴声，请检查浏览器的声音权限')
 }
 const night=ref<'auto'|'day'|'night'>('auto')
-const nested=computed(()=>board.value==='journal'||board.value==='musicBox')
-function backToLife(){board.value='life'}
-function dismiss(){if(nested.value)backToLife();else board.value=''}
+const nested=computed(()=>board.value==='journal'||board.value==='musicBox'||board.value==='bakery')
+const onGame=computed(()=>board.value==='life'&&!!game.value)
+function returnToVenue(){
+ const last=game.value
+ game.value=undefined
+ void nextTick(()=>{
+  if(!sheet.value)return
+  const target=sheet.value.querySelector<HTMLButtonElement>('[data-game="'+last+'"]')
+  target?.focus({preventScroll:true})
+  target?.scrollIntoView({block:'nearest'})
+ })
+}
+function closeBoard(){
+ if(board.value==='bakery'&&bakery.value?.escape())return
+ if(onGame.value){returnToVenue();return}
+ board.value=''
+}
+function backToLife(){
+ const from=board.value
+ board.value='life'
+ void nextTick(()=>sheet.value?.querySelector<HTMLButtonElement>('[data-opens="'+from+'"]')?.focus())
+}
+function dismiss(){
+ if(board.value==='bakery'&&bakery.value?.escape())return
+ if(nested.value)backToLife()
+ else if(board.value==='life'&&venue.value&&!game.value)openLife()
+ else closeBoard()
+}
+watch([game,venue],()=>{
+ if(sheet.value&&board.value==='life')sheet.value.scrollTop=0
+},{flush:'post'})
 const canvas=ref<HTMLCanvasElement>(),map=ref<HTMLCanvasElement>(),panel=ref<InstanceType<typeof HousePanel>>()
 let renderer:ReturnType<typeof world>|undefined,worker:Worker|undefined,disposed=false,toastTimer=0,searchTimer=0,requestId=0
 let visualTimer=0,moveId=0,residentRequest=0
@@ -264,6 +326,7 @@ const sheet=ref<HTMLElement>()
 let opener:HTMLElement|undefined
 watch(board,(next,last)=>{
  if(next&&!last){
+  renderer?.pauseInput()
   const active=document.activeElement
   opener=active instanceof HTMLElement&&active.closest('.t-game')?active:canvas.value
  }
@@ -336,7 +399,7 @@ onBeforeUnmount(()=>{
 })
 function nearby(slot:number){
  near.value=slot
- if(overview.value||walking.value>=0||slot<0||inside.value)return
+ if(overview.value||walking.value>=0||slot<0||inside.value||board.value)return
  const t=active.get(slot)
  if(t&&selected.value?.slot!==slot){moveId++;selected.value=t}
 }
@@ -511,6 +574,7 @@ async function setup(){
   if(disposed)return
   renderer=world(canvas.value!,map.value!,restorePlan(plan,true),{pick,getResidents:residents,fail,notice,move:it=>panel.value?.move(it),
    interact,onDepart:leaveGroup,near:nearby,walking:slot=>walking.value=slot,overview:viewChanged,look:costume.value,onAction:a=>activity.value=a,
+   resting:()=>onGame.value||board.value==='bakery',
    controls:()=>!awaiting.value&&!board.value&&!wheelOpen.value&&!transition.value&&!inside.value&&!pending.value&&!props.busy&&!document.querySelector('.v-modal,dialog[open],.members-panel')},plan.spots)
   if(me!==null&&props.identity)presence=createPresence({
    sites:renderer.siteCodes,slug:v.slug,owner:props.identity,camp:campUpdate,sample:()=>inside.value?null:renderer?.sample()??null,
@@ -567,7 +631,10 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
     <template v-if="seated">
      <small v-if="!connected">正在重新连接…</small>
      <small v-else>{{seated.players}} / 6 人 · {{seated.heat}} / {{seated.goal}} {{seated.bonus?'· 接力 +1':''}}</small>
-     <progress :value="seated.heat" :max="seated.goal"></progress>
+     <progress :value="seated.heat" :max="seated.goal" :aria-label="coop[group][0]+'进度'"></progress>
+     <small v-if="seated.celebrating">{{prizes.includes(coop[group][2])?'已收藏 · '+coop[group][2]:'本轮完成'}}</small>
+     <small v-else-if="seated.waitingForPartner">等另一位伙伴接力</small>
+     <small v-else-if="seated.cooldown>0">冷却中</small>
     </template>
     <small v-else>{{connected?'正在找座位…':'正在重新连接…'}}</small>
    </div>
@@ -614,19 +681,23 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
     <Smile/><kbd aria-hidden="true">Tab</kbd>
   </button>
   <EmoteWheel v-if="wheelOpen" ref="wheel" :face="costume.face" @choose="chooseFace" @close="closeWheel"/>
-  <div v-if="board&&!inside" class="t-scrim" @click.self="board=''" @keydown.esc.stop.prevent="dismiss" @keydown.tab="tabInBoard">
-   <aside ref="sheet" class="t-sheet" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="town-dialog-title">
+  <div v-if="board&&!inside" class="t-scrim" @click.self="onGame?null:closeBoard()" @keydown.esc.stop.prevent="dismiss" @keydown.tab="tabInBoard">
+   <aside ref="sheet" class="t-sheet" :class="{'t-bakery':board==='bakery','t-activity':onGame}" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="town-dialog-title">
     <header>
      <button v-if="nested" :aria-label="'返回'+(venue?places[venue]:'小镇生活')" @click="backToLife"><ChevronLeft/></button>
-     <h2 id="town-dialog-title">{{board==='journal'?'冬日手帐':board==='musicBox'?'冬日音乐盒':board==='life'?(venue?places[venue]:'小镇生活'):board==='find'?'找朋友':board==='hall'?'钟楼广场':board==='actor'?'人物与同屏':'小镇菜单'}}</h2>
-     <button aria-label="关闭" @click="board=''"><X/></button>
+     <h2 id="town-dialog-title">{{board==='bakery'?'麦香面包店':board==='journal'?'冬日手帐':board==='musicBox'?'冬日音乐盒':board==='life'?(venue?places[venue]:'小镇生活'):board==='find'?'找朋友':board==='hall'?'钟楼广场':board==='actor'?'人物与同屏':'小镇菜单'}}</h2>
+     <button :aria-label="onGame?'返回活动列表':'关闭'" @click="closeBoard"><X/></button>
     </header>
-    <TownJournal v-if="board==='journal'" :slug="v.slug" :slot="me" :prizes="prizes" :can-coop="!!identity&&me!==null&&visibility==='village'&&connected" @go="travel" @close="backToLife"/>
+    <BakeryShift v-if="board==='bakery'" ref="bakery" :slug="v.slug" :slot="me" @mastered="master('bakery')"/>
+    <TownJournal v-else-if="board==='journal'" :slug="v.slug" :slot="me" :prizes="prizes" :stamps="stamps" :can-coop="!!identity&&me!==null&&visibility==='village'&&connected" @go="travel" @close="backToLife"/>
     <TownMusicBox v-else-if="board==='musicBox'" :slug="v.slug" :slot="me"/>
     <template v-else-if="board==='life'">
-     <LifeGame v-if="game" :key="game" :game="game" @won="collect" @back="game=undefined"/>
+     <LifeGame v-if="game" :key="game" :game="game" @won="collect" @mastered="game&&master(game)" @back="returnToVenue"/>
      <template v-else-if="venue">
-      <button v-if="venue==='music'" @click="board='musicBox'"><Music/>冬日音乐盒</button>
+      <button v-if="venue==='music'" @click="board='musicBox'" data-opens="musicBox"><Music/>冬日音乐盒</button>
+      <button v-if="venue==='bakery'" class="t-row resident t-shop" data-opens="bakery" @click="board='bakery'">
+       <Croissant/><span>经营面包店<small>{{stamps.has('bakery')?'首日达标 · 继续经营':'接单、烘焙、出餐，升级设备'}}</small></span><ChevronRight/>
+      </button>
       <section v-if="station" class="t-party">
        <strong><Users/>{{coop[station][0]}} · 1 至 6 人</strong>
        <p>凑齐 6 点完成一轮。多人轮流接力，4 秒内换人可多得一点。</p>
@@ -638,22 +709,23 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
        <button v-else :disabled="!connected" @click="joinGroup(station)">{{connected?'参加'+coop[station][0]:'正在连接…'}}</button>
       </section>
       <button v-if="venue==='lake'" @click="perform('skate')">穿上冰鞋，自由滑冰</button>
-      <button v-for="k in games.filter(k=>book[k][0]===venue)" :key="k" class="t-row resident" @click="game=k">
-       <span>{{book[k][1]}}</span><small v-if="prizes.includes(book[k][3])">已收藏</small><ChevronRight/>
+      <strong v-if="venue==='bakery'" class="t-help">烘焙练习 · 可单独收集纪念品</strong>
+      <button v-for="k in games.filter(k=>book[k][0]===venue)" :key="k" :data-game="k" class="t-row resident" @click="game=k">
+       <span>{{book[k][1]}}</span><small v-if="stamps.has(k)" class="t-stamp">挑战通关</small><small v-else-if="prizes.includes(book[k][3])">已收藏</small><ChevronRight/>
       </button>
       <div class="t-commands">
        <button @click="openLife()">其他地点</button>
-       <button @click="board='journal'"><BookOpen/>冬日手帐</button>
+       <button @click="board='journal'" data-opens="journal"><BookOpen/>冬日手帐</button>
       </div>
      </template>
      <template v-else>
       <div class="t-commands">
-       <button :disabled="loading" @click="board='journal'"><BookOpen/>冬日手帐</button>
-       <button @click="board='musicBox'"><Music/>冬日音乐盒</button>
+       <button :disabled="loading" @click="board='journal'" data-opens="journal"><BookOpen/>冬日手帐</button>
+       <button @click="board='musicBox'" data-opens="musicBox"><Music/>冬日音乐盒</button>
       </div>
       <p class="t-help">在手帐里规划路线，或选一处直接出发。也可以点场景中的店铺、篝火和路牌。</p>
       <button v-for="(label,k) in places" :key="k" class="t-row resident" @click="travel(k)">
-       <component :is="placesIcon[k]"/><span>{{label}}</span><small>{{k in coop?'可联机 · ':''}}{{games.filter(g=>book[g][0]===k).length}} 项</small><ChevronRight/>
+       <component :is="placesIcon[k]"/><span>{{label}}</span><small>{{k==='bakery'?'经营 · ':''}}{{k in coop?'可联机 · ':''}}{{games.filter(g=>book[g][0]===k).length+(k==='bakery'?1:0)}} 项</small><ChevronRight/>
       </button>
       <p class="t-help">本机纪念品 · {{prizes.length}} / {{entries.length}}</p>
       <p v-if="prizes.length">{{prizes.join(' · ')}}</p>
@@ -714,6 +786,7 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
      <p class="t-help">按 M 或点「鸟瞰」展开地图，拖动或用方向键平移，双指缩放或旋转。再按 M 或点「跟随」回到人物。</p>
      <p class="t-help">按 Tab 或点笑脸打开表情轮盘。也可以从笑脸向想选的方向滑动，松手切换表情。</p>
     </template>
+    <p v-if="unsavedStamps.size&&(board==='journal'||board==='life'||board==='bakery')" role="status" class="t-help">部分成就无法保存，离开小镇后会丢失。</p>
    </aside>
   </div>
   <HousePanel v-if="inside&&selected" ref="panel" :outfit="costume" @use="(id,look)=>renderer?.useFurniture(id,look)" :initial="inside" :resident="selected" :my-slot="me" :call="call"
@@ -724,6 +797,23 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
  </main>
 </template>
 <style scoped>
+.t-game .t-sheet{scrollbar-width:none;overscroll-behavior:contain}
+.t-game .t-sheet::-webkit-scrollbar{display:none}
+.t-game .t-sheet.t-bakery{width:min(720px,96vw);max-height:calc(100dvh - var(--edge-top) - var(--edge-bottom));background:#0d283e}
+.t-game .t-sheet.t-activity{width:min(456px,96vw);max-height:calc(100dvh - var(--edge-top) - var(--edge-bottom));background:#0d283ef5}
+.t-game .t-sheet .t-shop{padding-block:12px;background:#ffda911c!important;border-color:#ffda9160!important;color:var(--gold)}
+.t-shop small{margin-top:5px;letter-spacing:normal}
+.t-shop svg:first-child{width:26px;height:26px}
+.t-game .t-sheet .t-row small{letter-spacing:0}
+.t-game .t-sheet .t-stamp{color:var(--gold)}
+@media(max-height:760px),(max-width:500px){
+ .t-game .t-sheet.t-bakery,.t-game .t-sheet.t-activity{padding:9px 12px;gap:6px;border-radius:20px}
+ .t-bakery h2{font-size:18px}
+}
+@media(max-height:600px){
+ .t-activity :deep(.life-game){gap:6px}
+ .t-activity :deep(.activity-stage){height:92px}
+}
 .t-game .t-life{position:absolute;top:calc(var(--view-top) + 100px);left:var(--view-left);color:var(--gold);padding-inline:11px}
 .t-party{display:grid;gap:7px;background:#ffe4ae0d;padding:14px;border:var(--rim);border-radius:24px}
 .t-party strong{color:var(--gold);display:flex;gap:6px;align-items:center}

@@ -2,11 +2,12 @@
 import {computed,ref,watch,onMounted,onUnmounted,nextTick} from 'vue'
 import {Star,Plus,Check,ArrowUp,ArrowDown,X,Shuffle,MapPin,ChevronDown,Footprints,Flame,Croissant,Music,Trees,MountainSnow,Snowflake,Landmark} from 'lucide-vue-next'
 import type {Place} from './venues'
-import type {Game} from './life'
+import {games,type Game} from './life'
+import type {Achievement} from './mastery'
 import {places} from './places'
 import {stops,entries,journalKey,readJournal,writeJournal,temporary,type Entry} from './journal'
 
-const props=defineProps<{slug:string,slot:number|null,prizes:string[],canCoop?:boolean}>()
+const props=defineProps<{slug:string,slot:number|null,prizes:string[],stamps?:ReadonlySet<Achievement>,canCoop?:boolean}>()
 const emit=defineEmits<{go:[place:Place,game?:Game],close:[]}>()
 const icons={fire:Flame,bakery:Croissant,music:Music,forest:Trees,ridge:MountainSnow,lake:Snowflake,hall:Landmark}
 const modes=['地点','收藏','待收集','路线'] as const
@@ -55,6 +56,7 @@ function reset(){
 }
 const next=computed(()=>journal.value.route.find(p=>!journal.value.done.includes(p)))
 const earned=(e:Entry)=>props.prizes.includes(e.prize)
+const cleared=computed(()=>games.filter(id=>props.stamps?.has(id)).length)
 const missing=computed(()=>entries.filter(e=>!earned(e)))
 const eligible=computed(()=>entries.filter(e=>e.game||props.canCoop))
 const uncollected=computed(()=>eligible.value.filter(e=>!earned(e)))
@@ -79,9 +81,10 @@ function surprise(){
    <button @click="surprise"><Shuffle/>{{uncollected.length?'随机去收集':'随机重玩'}}</button>
   </div>
   <progress :max="entries.length" :value="entries.length-missing.length" aria-label="纪念品进度"/>
+  <p v-if="stamps" class="t-help achievements">挑战通关 {{cleared}} / {{games.length}} 项<span v-if="stamps.has('bakery')"> · 面包店首日达标</span></p>
   <p v-if="missing.length&&!uncollected.length" class="t-help">只剩联机纪念品了。{{coopHint}}</p>
   <button v-if="next" ref="departure" class="departure" @click="emit('go',next)"><Footprints/>下一站 · {{places[next]}}</button>
-  <div class="tabs" role="group" aria-label="手帐分类">
+  <div class="journal-tabs" role="group" aria-label="手帐分类">
    <button v-for="name in modes" :key="name" :aria-pressed="tab===name" @click="tab=name;open=undefined;status=''">{{name}}</button>
   </div>
   <div :key="tab" class="pages">
@@ -109,7 +112,7 @@ function surprise(){
     <article v-for="s in shown" :key="s.place">
      <div class="line">
       <button class="stop" :aria-expanded="open===s.place" @click="open=open===s.place?undefined:s.place">
-       <component :is="icons[s.place]"/>{{places[s.place]}}<small>{{s.count}}/{{s.total}}</small><ChevronDown class="arrow"/>
+       <component :is="icons[s.place]"/>{{places[s.place]}}<small>{{s.count}}/{{s.total}}</small><ChevronDown class="journal-toggle"/>
       </button>
       <button :aria-label="'收藏'+places[s.place]" :aria-pressed="journal.stars.includes(s.place)" @click="toggle(s.place,'stars')"><Star :fill="journal.stars.includes(s.place)?'currentColor':'none'"/></button>
       <button :aria-label="'加入路线'+places[s.place]" :aria-pressed="journal.route.includes(s.place)" @click="toggle(s.place,'route')">
@@ -120,7 +123,7 @@ function surprise(){
       <button @click="emit('go',s.place)"><MapPin/>前往{{places[s.place]}}</button>
       <p v-if="!canCoop&&(!missing.length||uncollected.length)&&s.tasks.some(e=>!e.game)" class="t-help">{{coopHint}}</p>
       <button v-for="e in s.tasks" :key="e.prize" class="task" :disabled="!e.game&&!canCoop" @click="play(e)">
-       <span>{{e.prize}}<small>{{e.title}}{{e.game?'':' · 联机'}}</small></span>
+       <span>{{e.prize}}<small>{{e.title}}{{!e.game?' · 联机':stamps?.has(e.game)?' · 挑战通关':''}}</small></span>
        <strong>{{!e.game&&!canCoop?'需同屏':earned(e)?'再玩一次':e.game?'去收集':'去会合'}}</strong>
       </button>
      </div>
@@ -135,29 +138,30 @@ function surprise(){
 
 <style scoped>
 .winter-journal,.pages,.details,.itinerary{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0}
-.summary,.line,li,.tabs{display:flex;align-items:center;gap:5px}
+.summary,.line,li,.journal-tabs{display:flex;align-items:center;gap:5px}
 .summary{justify-content:space-between}
 .summary b{font:600 19px/1.4 Georgia,serif;color:var(--gold)}
+.achievements span{color:var(--gold)}
 progress{width:100%;height:5px;accent-color:var(--gold);border:0;border-radius:20px;overflow:hidden}
 progress::-webkit-progress-bar{background:#ffffff24}
 progress::-webkit-progress-value{background:linear-gradient(90deg,#97e4db,#ffdf9a);transition:width .34s}
-.tabs{gap:0;padding:3px;background:#061b3170;border-radius:28px}
-.winter-journal .tabs button{flex:1;background:transparent!important;font-size:13px!important}
-.winter-journal :is(li,.tabs,.line) button{padding-inline:3px!important}
+.journal-tabs{gap:0;padding:3px;background:#061b3170;border-radius:28px}
+.winter-journal .journal-tabs button{flex:1;background:transparent!important;font-size:13px!important}
+.winter-journal :is(li,.journal-tabs,.line) button{padding-inline:3px!important}
 .winter-journal button[aria-pressed=true],.winter-journal button.departure{background:#ffd78d22!important;border-color:#ffd78d60!important;color:var(--gold)}
 .winter-journal .stop,.winter-journal .task{flex:1;justify-content:flex-start!important;text-align:left;overflow-wrap:anywhere;line-height:1.45!important}
 .winter-journal .line .stop,.winter-journal li .stop{padding-left:12px!important;gap:5px!important}
 .winter-journal .stop svg,.winter-journal .stop b{color:var(--gold)}
 .stop small,.task strong{margin-left:auto}
 .task strong{font-size:12px;color:var(--gold)}
-.arrow{transition:transform .23s}
-[aria-expanded=true] .arrow{transform:rotate(180deg)}
+.journal-toggle{transition:transform .23s}
+[aria-expanded=true] .journal-toggle{transform:rotate(180deg)}
 .itinerary{list-style:none;padding:0;margin:0}
 .itinerary li{position:relative}
 .itinerary .stop b{text-align:center;width:18px}
 .details{padding:7px 0 5px 13px;border-left:1px solid #ffdfa350;margin-left:10px}
 .winter-journal p:empty{display:none}
-@media(max-width:360px){.winter-journal .stop{font-size:13px!important}.winter-journal .line .stop{padding-inline:8px!important}.stop svg.arrow{width:14px}}
+@media(max-width:360px){.winter-journal .stop{font-size:13px!important}.winter-journal .line .stop{padding-inline:8px!important}.stop svg.journal-toggle{width:14px}}
 @media(prefers-reduced-motion:no-preference){
  .pages,.details{animation:unfold .25s ease-out}
  .reorder-move{transition:transform .23s ease}

@@ -26,6 +26,7 @@ type Options={
  near:(slot:number)=>void
  interact:()=>void
  controls:()=>boolean
+ resting?:()=>boolean
  walking:(slot:number)=>void
  overview:(active:boolean)=>void
  onDepart?:()=>void
@@ -392,7 +393,9 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
  function renderFrame(now:number){
   if(stopped)return
   frame=requestAnimationFrame(draw)
-  if(document.hidden||now-last<(low?31:15))return
+  // The foreground game has its own canvas. Keep the town's last frame and resume without a time jump.
+  if(document.hidden||hooks.resting?.()){last=now;return}
+  if(now-last<(low?31:15))return
   const dt=Math.min(.3,(now-last)*.001);last=now
   const motion=tween(),k=motion?1-Math.exp(-dt*8):1
   const pitch=room?.76:overview?1.31:.63
