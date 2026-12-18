@@ -445,7 +445,7 @@ class OpsController extends Controller
     {
         $data = $r->validate([
             'maintenance_mode' => 'sometimes|boolean',
-            'announcement' => 'sometimes|nullable|string|max:240',
+            'announcement' => 'sometimes|nullable|string|max:4000',
             'pause_tree_creation' => 'sometimes|boolean',
             'pause_wish_submission' => 'sometimes|boolean',
             'content_filter_enabled' => 'sometimes|boolean',

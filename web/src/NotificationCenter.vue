@@ -2,14 +2,16 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { Bell, CalendarDays, SlidersHorizontal, Trash2 } from 'lucide-vue-next'
 import { manage, type Keys } from './api'
+import AnnouncementBody from './AnnouncementBody.vue'
+import type { NewsAction } from './notices'
 import { bulletin, reminders, markRead, temporaryRead } from './notices'
 import { applySwUpdate } from './pwa'
 import { cue } from './audioEngine'
 import { chooseCalendar, rememberEvent, eventNames } from './reminders'
 const NotificationSettings = defineAsyncComponent(() => import('./NotificationSettings.vue'))
-const props = defineProps<{cards:{key:Keys;name:string;paired?:boolean}[];now:number;ownerId?:string;showSettings?:boolean}>()
+const props = defineProps<{cards:{key:Keys;name:string;paired?:boolean}[];now:number;ownerId?:string;showSettings?:boolean;manager?:boolean}>()
 const settings = ref(!!props.showSettings)
-const emit = defineEmits<{read:[id:string,remaining:number]; keys:[]; route:[path:string]; settingsOpened:[]}>()
+const emit = defineEmits<{read:[id:string,remaining:number]; keys:[]; route:[path:string]; settingsOpened:[];action:[name:NewsAction]}>()
 watch(()=>props.showSettings, value=>{
   if(value){settings.value=true;emit('settingsOpened')}
 },{immediate:true,flush:'post'})
@@ -83,7 +85,8 @@ function forget(kind:Parameters<typeof rememberEvent>[0], at:number) {
     <section v-if="bulletin.length">
       <h3>冬枝消息</h3>
       <article v-for="item of bulletin" :key="item.id" class="notice-row" :class="{unread:!item.read}">
-        <span>{{ item.title }}<sub>{{ item.body }}</sub></span>
+        <AnnouncementBody v-if="!item.update && item.body.length>120" :text="item.body" :manager="manager" :has-keys="!!cards.length" @action="emit('action',$event)"/>
+        <span v-else>{{ item.title }}<sub>{{ item.body }}</sub></span>
         <button v-if="item.update" class="minor" @click="applySwUpdate">立即更新</button>
         <button v-if="!item.read" class="link" @click="markRead(item.id)">标为已读</button><small v-else>已读</small>
       </article>
@@ -126,6 +129,8 @@ function forget(kind:Parameters<typeof rememberEvent>[0], at:number) {
 .notice-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}.notice-actions button{min-height:40px;font-size:13px}
 .notices h3{margin:18px 0 8px;font:600 15px var(--sans)}
 .notice-row{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.notice-row:has(.news-letter){display:block}
+.notice-row .news-letter{max-height:42dvh;overflow:auto;overscroll-behavior:contain;padding-right:6px;touch-action:pan-y}
 .notice-row button{text-align:left;min-height:40px}
 .notice-row button:last-child{margin-left:auto;min-width:36px}
 .notice-row.unread{font-weight:600;color:#8f4917}

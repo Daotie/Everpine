@@ -9,6 +9,7 @@ import {
 import { getOpsToken, setOpsToken, opsRequest, OpsError } from './opsApi'
 import { lowPower, weakNetMode } from '../scene'
 import './ops.css'
+import AnnouncementEditor from './AnnouncementEditor.vue'
 import NotificationOps from './NotificationOps.vue'
 
 type Tab = 'overview' | 'trees' | 'wishes' | 'collective' | 'infra' | 'feedback' | 'security' | 'backups' | 'delivery' | 'settings'
@@ -381,6 +382,7 @@ async function saveSettings() {
   if (!settingsForm.value) return
   try {
     const payload = { ...settingsForm.value, ...(confirmPwd.value ? { confirmPassword: confirmPwd.value } : {}) }
+    delete payload.announcement
     const res = await opsRequest('settings', 'PATCH', payload)
     settingsForm.value = JSON.parse(JSON.stringify(res.settings))
     confirmPwd.value = ''
@@ -455,7 +457,7 @@ const navItems: Array<{ id: Tab; label: string; icon: any }> = [
   { id: 'security', label: '安全与审计', icon: ShieldCheck },
   { id: 'delivery', label: '用户通知', icon: Bell },
   { id: 'backups', label: '备份与告警', icon: HardDrive },
-  { id: 'settings', label: '开关、维护与配额', icon: Settings },
+  { id: 'settings', label: '首页公告与系统设置', icon: Settings },
 ]
 
 const dailyMax = computed(() => {
@@ -967,10 +969,8 @@ onBeforeUnmount(() => { clearInterval(pollId); closePrompt() })
         <!-- TAB 7: Maintenance & Alert Thresholds -->
         <section v-else-if="tab === 'settings' && settingsForm">
           <div class="ops-topbar"><h2>维护模式、系统公告与告警阈值</h2></div>
+          <AnnouncementEditor :published="settingsForm.announcement || ''" @saved="settingsForm.announcement=$event"/>
           <form class="ops-card" style="max-width:640px" @submit.prevent="saveSettings">
-            <label class="ops-field">全站系统公告（留空则不显示）
-              <input v-model="settingsForm.announcement" maxlength="240" placeholder="例如：今晚 03:00 例行数据库备份，期间短暂只读。">
-            </label>
             <label class="ops-field"><input type="checkbox" v-model="settingsForm.maintenance_mode" style="width:auto;display:inline;margin-right:8px">开启维护模式（暂停建树与提交祝福）</label>
             <label class="ops-field"><input type="checkbox" v-model="settingsForm.pause_tree_creation" style="width:auto;display:inline;margin-right:8px">暂停新建圣诞树</label>
             <label class="ops-field"><input type="checkbox" v-model="settingsForm.pause_wish_submission" style="width:auto;display:inline;margin-right:8px">暂停提交新祝福</label>

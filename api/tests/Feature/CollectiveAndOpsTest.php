@@ -142,6 +142,15 @@ class CollectiveAndOpsTest extends TestCase
         ])->assertOk()->json();
         $opsToken = $login['token'];
 
+        $news = trim(file_get_contents(base_path('../web/src/ops/december.txt')));
+        $this->assertGreaterThan(240, mb_strlen($news));
+        $this->withToken($opsToken)->patchJson('/api/ops/settings', ['announcement' => $news])->assertOk();
+        $this->getJson('/api/site-status')->assertJsonPath('announcement', $news);
+        $this->withToken($opsToken)->patchJson('/api/ops/settings', ['announcement' => str_repeat('长', 4001)])->assertUnprocessable();
+        $this->getJson('/api/site-status')->assertJsonPath('announcement', $news);
+        $this->withToken($opsToken)->patchJson('/api/ops/settings', ['announcement' => ''])->assertOk();
+        $this->getJson('/api/site-status')->assertJsonPath('announcement', '');
+
         // Enable TOTP 2FA and verify login enforces valid 6-digit TOTP
         $setup = $this->withToken($opsToken)->postJson('/api/ops/auth/totp/setup')->assertOk()->json();
         $totp = new TotpService();

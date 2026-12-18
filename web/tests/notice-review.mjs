@@ -6,8 +6,8 @@ import { resolve } from 'node:path'
 import { strict as assert } from 'node:assert'
 import { respondToConfirmation } from './confirm-action.mjs'
 
-const origin='http://127.0.0.1:8791'
-const output=resolve(import.meta.dirname,'../../docs/v3-polish')
+const origin=process.env.EVERPINE_TEST_PORT==='8792'?'http://127.0.0.1:8792':'http://127.0.0.1:8791'
+const output=resolve(import.meta.dirname,'../../.runtime/v3-polish')
 await mkdir(output,{recursive:true})
 const browser=await chromium.launch({channel:'msedge',headless:true})
 const errors=[]
@@ -22,9 +22,15 @@ async function review(width,height) {
       if (url.origin===origin && req.method()==='GET') {
         if (!url.pathname.startsWith('/api/')) return r.continue()
         if (url.pathname==='/api/site-status') return r.fulfill({json:{announcement:news}})
+        if (url.pathname==='/api/health') return r.fulfill({json:{ok:true,now:Math.floor(Date.now()/1000)}})
         if (url.pathname==='/api/ceremony') return r.fulfill({json:{enabled:false}})
       }
-      errors.push('unexpected request')
+      // Keep externally injected browser scripts offline and record them separately.
+      if(url.origin!==origin && req.method()==='GET' && /^\/[A-F0-9-]{36}\/main\.js$/.test(url.pathname)) {
+        console.info('Blocked non-site browser script')
+        return r.abort()
+      }
+      errors.push('unexpected request '+req.method()+' '+url.pathname)
       return r.abort()
     })
     const page=await context.newPage()
@@ -115,6 +121,18 @@ async function review(width,height) {
     const draft=page.getByLabel('信件正文')
     const leave=page.getByRole('button',{name:'返回冬枝'})
     await draft.fill(text)
+    await leave.click()
+    await expect(spaces).toBeVisible()
+    await page.goto(origin+'/capsules')
+    await expect(draft).toHaveValue(text)
+    await page.evaluate(()=>{
+      const put=IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put=function(...args){
+        if(this.name==='drafts')throw new DOMException('Full','QuotaExceededError')
+        return put.apply(this,args)
+      }
+    })
+    await draft.fill(text+'！')
     for (const action of ['cancel','escape','accept']) {
       await leave.click()
       const box=page.locator('dialog.ep-confirm[open]')
@@ -126,7 +144,7 @@ async function review(width,height) {
       }
       await respondToConfirmation(page,action)
       if(action!=='accept') {
-        await expect(draft).toHaveValue(text)
+        await expect(draft).toHaveValue(text+'！')
         assert.equal(new URL(page.url()).pathname,'/capsules')
       }
     }

@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { events, eventNames } from './reminders'
 import { swUpdateReady } from './pwa'
 
+export type NewsAction = 'feedback' | 'space' | 'alerts' | 'inbox'
 export const announcement = ref('')
 const storeKey = 'everpine.notices.read.v1'
 const read = ref(new Set<string>())

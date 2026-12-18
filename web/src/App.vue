@@ -47,7 +47,7 @@ import {
 } from './mediaCrypto'
 import { listSentReceipts, saveSentReceipt, removeSentReceipt, generateSenderToken, type SentReceipt } from './drafts'
 import NoticePopup from './NoticePopup.vue'
-import { announcement, unreadNotices } from './notices'
+import { announcement, unreadNotices, type NewsAction } from './notices'
 import { STATIONERY_IDS, type StationeryId } from './stationery'
 import {
   request, manage, RequestError, authorOf, titleOf, shareLink, dateText,
@@ -793,7 +793,28 @@ async function refresh(force=true) {
   } finally {checkingTree=false}
 }
 
+const canEditTree=computed(()=>!!owner.value && !!tree.value && !tree.value.deviceAccess)
+function newsAction(name:NewsAction) {
+  if(name==='feedback') return void navigateTo('/status#feedback')
+  if(name==='alerts' && keyring.value.length){calendarSettings.value=true;modal('notifications');return}
+  if(!canEditTree.value)return modal('keys')
+  if(name==='inbox') return modal('inbox')
+  editEffects.value=true
+  modal('edit')
+}
+let newsTimer=0, newsLoading=false
+async function refreshNews() {
+  if(document.hidden || newsLoading)return
+  newsLoading=true
+  try {
+    const data=await request<{announcement?:string}>('site-status')
+    if(typeof data.announcement==='string')announcement.value=data.announcement.trim()
+  } catch { /* Retry on reconnect or when the page is visible again. */ }
+  finally {newsLoading=false}
+}
+
 function visibility() {
+  void refreshNews()
   if (!document.hidden) {
     syncKeys()
     void request('health').then(()=>{ if(serverNow()) now.value=serverNow() }).catch(()=>{})
@@ -807,9 +828,8 @@ function pageShown(event: PageTransitionEvent) {
 onMounted(() => {
   syncKeys()
   void route(true)
-  void request<{ announcement?: string }>('site-status').then(s => {
-    if (typeof s?.announcement === 'string') announcement.value = s.announcement.trim()
-  }).catch(() => {})
+  void refreshNews()
+  newsTimer=window.setInterval(refreshNews,120000)
   window.addEventListener('popstate', onNavigation)
   window.addEventListener('pageshow', pageShown)
   window.addEventListener('keydown', keyboard)
@@ -823,6 +843,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('online',visibility)
   clearTimeout(sparkleTimer)
   window.removeEventListener('keydown', keyboard)
+  clearInterval(newsTimer)
   clearInterval(clock)
   clearInterval(syncTimer)
   window.removeEventListener('popstate', onNavigation)
@@ -1484,7 +1505,7 @@ function onShareStatus(msg: string, isErr = false) {
   <template v-else>
   <main class="world" :class="{ 'preview-growth': !tree, 'quiet-scene': localOff.motion || reduced }">
     <WinterSky :scene="tree ? current.scene : 3" :foreground="current.foreground" :snow="showSnow" />
-    <NoticePopup :now="now" :hidden="!!panel || !!selection || loading || busy || !!pageError" @inbox="modal('notifications')" />
+    <NoticePopup :manager="canEditTree" :has-keys="!!keyring.length" @action="newsAction" :now="now" :hidden="!!panel || !!selection || loading || busy || !!pageError" @inbox="modal('notifications')" />
     <nav>
       <button class="brand" @click="home" aria-label="冬枝首页"><img src="/pine.svg" alt=""><b>Everpine</b><span>冬枝</span></button>
       <aside>
@@ -1619,7 +1640,7 @@ function onShareStatus(msg: string, isErr = false) {
         :busy="busy"
         @hang="hang"
       />
-      <NotificationCenter v-else-if="panel === 'notifications'" :owner-id="owner?.tree" :cards="keyring" :now="now" :show-settings="calendarSettings" @settings-opened="calendarSettings=false" @keys="modal('keys')" @route="navigateTo" @read="(id,remaining) => {if(tree?.id === id) tree.unreadNotifications=remaining}"/>
+      <NotificationCenter :manager="canEditTree" @action="newsAction" v-else-if="panel === 'notifications'" :owner-id="owner?.tree" :cards="keyring" :now="now" :show-settings="calendarSettings" @settings-opened="calendarSettings=false" @keys="modal('keys')" @route="navigateTo" @read="(id,remaining) => {if(tree?.id === id) tree.unreadNotifications=remaining}"/>
       <div class="simple identity-area" v-else-if="panel === 'keys'">
         <h2>我的冬枝</h2>
         <div class="home-grid" aria-label="我的冬枝快捷入口">

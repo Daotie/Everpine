@@ -164,7 +164,7 @@ test('独立站主管理中心（/ops-console）：普通页面零入口、独�
     ['圣诞树管理',['trees']],['共生之树管理',['collective']],
     ['成本、容量与迁移',['cost','capacity','version','migration-readiness']],
     ['用户反馈与状态',['feedback']],['安全与审计',['security']],
-    ['备份与告警',['backups','alerts']],['开关、维护与配额',['settings']],
+    ['备份与告警',['backups','alerts']],['首页公告与系统设置',['settings']],
   ]){
     const reads=paths.map(path=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/ops/'+path))
     await page.locator('.ops-nav').getByRole('button',{name:label,exact:true}).click()
@@ -175,6 +175,39 @@ test('独立站主管理中心（/ops-console）：普通页面零入口、独�
     await expect(page.locator('.ops-topbar h2').first()).toBeVisible()
   }
 
+  // The isolated browser database must not already have a live announcement.
+  await expect(page.locator('.news-editor textarea')).toHaveValue('')
+  await click(page,'载入圣诞公告')
+  await click(page,'发布公告')
+  await page.locator('.ep-confirm .ep-accept').click()
+  await expect(page.locator('.news-editor')).toContainText('首页公告已发布')
+  try {
+    for (const [width,height] of [[1280,800],[360,740]]) {
+      const guest=await page.context().browser().newPage({viewport:{width,height},baseURL:new URL(page.url()).origin,hasTouch:width<600,serviceWorkers:'block'})
+      try {
+        await guest.goto('/')
+        const popup=guest.locator('.ep-popup')
+        await expect(popup).toContainText('🎄 Everpine 近期开发公告')
+        const box=await popup.boundingBox()
+        expect(box.y+box.height).toBeLessThanOrEqual(height)
+        expect(box.x+box.width).toBeLessThanOrEqual(width)
+        await guest.screenshot({path:'../.runtime/news-'+width+'.png'})
+        await popup.getByText('举报说明').click()
+        await expect(popup.locator('details[open]')).toContainText('附上原文')
+        await popup.getByText('意见反馈').click()
+        await expect(guest.locator('.fb-form')).toBeVisible()
+        await guest.goto('/')
+        await guest.locator('.ep-popup .read').click()
+        await expect(popup).toHaveCount(0)
+        await Promise.all([guest.waitForResponse(r=>r.url().endsWith('/api/site-status')),guest.reload()])
+        await expect(popup).toHaveCount(0)
+      } finally {await guest.context().close()}
+    }
+  } finally {
+    await click(page,'撤回公告')
+    await page.locator('.ep-confirm .ep-accept').click()
+    await expect(page.locator('.news-editor')).toContainText('公告已撤回')
+  }
   // Logout returns to login screen
   await page.getByRole('button', { name: /安全退出/ }).click()
   await expect(page.getByText('站主运维管理中心')).toBeVisible()

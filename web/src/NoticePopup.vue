@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import { Bell, Check, X } from 'lucide-vue-next'
+import AnnouncementBody from './AnnouncementBody.vue'
+import type { NewsAction } from './notices'
 import { markRead, temporaryRead, unreadNotices } from './notices'
 import { applySwUpdate } from './pwa'
 
-const props = defineProps<{ now:number; hidden:boolean }>()
-const emit = defineEmits<{ inbox:[] }>()
+const props = defineProps<{ now:number; hidden:boolean; manager:boolean; hasKeys:boolean }>()
+const emit = defineEmits<{ inbox:[]; action:[name:NewsAction] }>()
 const dismissed = reactive(new Set<string>())
 const pending = computed(() => unreadNotices(props.now).filter(n => !dismissed.has(n.id)))
 const first = computed(() => pending.value[0])
@@ -20,7 +22,10 @@ function dismiss() {
         <Bell aria-hidden="true"/><strong>{{ first.title }}</strong>
         <button aria-label="稍后提醒" title="稍后提醒" @click="dismiss"><X/></button>
       </header>
-      <p :key="first.id" tabindex="0" role="status">{{ first.body }}</p>
+      <div v-if="first.id.startsWith('news:')" :key="first.id" class="news-scroll" tabindex="0">
+        <AnnouncementBody :text="first.body" :manager="manager" :has-keys="hasKeys" @action="emit('action',$event)"/>
+      </div>
+      <p v-else :key="first.id" tabindex="0" role="status">{{ first.body }}</p>
       <footer>
         <button v-if="first.update" @click="applySwUpdate">立即更新</button>
         <button v-else @click="emit('inbox')">通知中心{{ pending.length>1 ? ' · '+pending.length : '' }}</button>
@@ -38,6 +43,9 @@ function dismiss() {
   box-shadow:0 16px 48px #020e2866,inset 0 1px #ffffff18; border:1px solid var(--ep-rim);
   backdrop-filter:blur(16px); font:14px/1.7 var(--sans); text-align:left; overflow-wrap:anywhere;
 }
+.ep-popup{max-height:calc(100dvh - max(120px,env(safe-area-inset-top) + 98px) - env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow:auto;box-sizing:border-box}
+.ep-popup:has(.news-scroll){width:min(440px,calc(100vw - 28px))}
+.news-scroll{max-height:45dvh;overflow:auto;overscroll-behavior:contain;margin:12px 0 16px;padding-right:6px;min-height:74px;touch-action:pan-y}
 .ep-popup header,.ep-popup footer { display:flex;align-items:center;gap:8px }
 .ep-popup header { color:var(--ep-gold);font-size:17px }
 .ep-popup header button { margin-left:auto;width:36px;padding:0 }
@@ -47,7 +55,7 @@ function dismiss() {
 .ep-popup .read { background:var(--ep-selected);color:#322719 }
 .ep-popup svg { width:17px;height:17px }
 .ep-temporary { top:auto;bottom:18px }
-.ep-pop-enter-active,.ep-pop-leave-active { transition:opacity .22s,transform .33s var(--swift) }
-.ep-pop-enter-from,.ep-pop-leave-to { opacity:0;transform:translateY(-12px) scale(.96) }
+@media(prefers-reduced-motion:no-preference){.ep-pop-enter-active,.ep-pop-leave-active { transition:opacity .22s,transform .33s var(--swift) }
+.ep-pop-enter-from,.ep-pop-leave-to { opacity:0;transform:translateY(-12px) scale(.96) }}
 @media(max-width:600px){.ep-popup {top:max(68px,calc(env(safe-area-inset-top) + 60px));right:14px;padding:12px 14px 15px}}
 </style>
