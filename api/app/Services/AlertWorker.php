@@ -45,6 +45,13 @@ final class AlertWorker
             ? ($job->state==='pending' && $job->expires>$now && $job->payload)
             : $job->state==='active' && ($direct || ($p['enabled'] && in_array($job->channel,$p['types'][$type],true)));
         $q=DB::table('alert_jobs')->where('id',$job->id)->where('status','pending');
+        if ($valid && $kind==='system') {
+            // Delays and retries can outlive the announcement that created this job.
+            $raw=DB::table('site_settings')->where('key','announcement')->value('value');
+            $body=json_decode($raw ?? '',true);
+            $valid=is_string($body) && trim($body)!==''
+                && $job->dedup===hash('sha256',$job->tree_id.'|system|'.hash('sha256',$raw));
+        }
         if (in_array($kind,['release_code','backup_code'],true)) {
             $job->expires = DB::table('contact_challenges')->where('event_id',$job->event_id)
                 ->where('subscription_id',$job->subscription_id)->where('purpose',$kind)
