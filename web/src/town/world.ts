@@ -13,7 +13,7 @@ import {neighbours,elevation as standingHeight} from './neighbours'
 import {outfit,iceCircuit,sameLook,type Outfit,type Neighbour,type Activity} from './wardrobe'
 import {footpath,doorstep} from './footpath'
 import {steerBlend} from './thumbstick'
-import {walk} from './roads'
+import {walk,finishStreets} from './roads'
 import type {Point} from './land'
 
 type Pick={kind:string;target?:HitTarget;slot?:number;item?:string}
@@ -35,6 +35,8 @@ type Options={
 type Finger={x:number;y:number}
 const clamp=T.MathUtils.clamp
 export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hooks:Options,spots:Site[]){
+ // Map, terrain, pathfinding and scenery use the same local street geometry.
+ p={...p,...finishStreets(p,p.roads,spots)}
  const low=lowPower.value||Math.min(innerWidth,innerHeight)<620||reduced.value
  const renderer=new T.WebGLRenderer({canvas,antialias:!low,alpha:false,powerPreference:'low-power'})
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,420)

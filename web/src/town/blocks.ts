@@ -58,11 +58,12 @@ export function district(plan:Plan,x:number,z:number,r:number,low:boolean,spots:
   const model=kind==='fir'?pine(Math.floor(list[0].yaw),false,key.includes('far')):prop(kind)
   if(kind==='fir')shadow(model,4,4)
   model.updateMatrixWorld(true)
+  const heights=list.map(a=>plan.height(a.x,a.z)-.04)
   model.traverse(o=>{
    if(!(o instanceof T.Mesh))return
    const inst=new T.InstancedMesh(o.geometry,o.material,list.length)
    list.forEach((a,i)=>{
-    dummy.position.set(a.x,plan.height(a.x,a.z)-.04,a.z);dummy.rotation.y=a.yaw;dummy.scale.setScalar(a.scale)
+    dummy.position.set(a.x,heights[i],a.z);dummy.rotation.y=a.yaw;dummy.scale.setScalar(a.scale)
     dummy.updateMatrix()
     inst.setMatrixAt(i,matrix.multiplyMatrices(dummy.matrix,o.matrixWorld))
    })

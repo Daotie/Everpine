@@ -1,5 +1,5 @@
 import Delaunator from 'delaunator'
-import {dist2,at,mix,type Point,type Road,type Lot,type Cells,type terrain,rand} from './land'
+import {dist2,at,mix,type Point,type Road,type Lot,Cells,type terrain,rand} from './land'
 
 export type Ground = ReturnType<typeof terrain> & { houses:Cells<Lot>; streets:Cells<Point> }
 export type Origin=Point & {yaw:number; side:boolean; serial:number}
@@ -148,4 +148,59 @@ export function frontage(road:Road,g:Ground,serial:number) {
     }
   }
   return proposals.sort((a,b)=>b.score-a.score)
+}
+/**
+ * Follow the surveyed centreline with a gentle bend between fixed junctions.
+ * Never write these points back to the planner or to the persisted snapshot.
+ * This keeps new frontages out of the seed-dependent expansion sequence.
+ */
+export function finishStreets(g:Ground,roads:Road[],places:Point[]=[]){
+  const anchors=new Set<string>()
+  const key=(p:Point)=>p.x+','+p.z
+  for(const r of roads){
+    anchors.add(key(r.points[0]))
+    anchors.add(key(r.points[r.points.length-1]))
+  }
+  const streets=new Cells<Point>(5)
+  const curves=roads.map((r,i)=>{
+    const pts=r.points.slice()
+    if(r.kind==='main'||r.kind==='lane'){
+      let start=0
+      for(let end=1;end<pts.length;end++){
+        if(!anchors.has(key(pts[end])))continue
+        const a=pts[start],b=pts[end],d=len(a,b)
+        if(d>10){
+          const sign=rand(g.key,i,start+218)<.5?-1:1
+          // The derivative vanishes at both ends. Bends are skipped on steeper
+          // ground, and narrow lanes can meander more than a main road.
+          const amplitude=sign*Math.min(r.kind==='main'?.58:.76,d*.037)
+          const dx=(b.z-a.z)/d,dz=(a.x-b.x)/d
+          const arc=[a]
+          for(let j=start+1;j<end;j++){
+            const offset=amplitude*Math.sin(Math.PI*(j-start)/(end-start))**2
+            const pt=at(pts[j],dx*offset,dz*offset)
+            if(g.water(pt.x,pt.z)<2.2||g.houses.has(pt,9.16)
+              ||places.some(site=>dist2(pt,site)<4.6**2))break
+            arc.push(pt)
+          }
+          if(arc.length===end-start){
+            arc.push(b)
+            let accepted=true
+            for(let j=1;j<arc.length;j++){
+              const u=arc[j-1],v=arc[j]
+              if((j>1&&Math.cos(bearing(arc[j-2],u)-bearing(u,v))<.96)
+                ||Math.abs(g.height(u.x,u.z)-g.height(v.x,v.z))>.32*len(u,v)){
+                accepted=false;break
+              }
+            }
+            if(accepted)pts.splice(start,arc.length,...arc)
+          }
+        }
+        start=end
+      }
+    }
+    for(const pt of pts)streets.add(pt)
+    return {...r,points:pts}
+  })
+  return {roads:curves,streets}
 }

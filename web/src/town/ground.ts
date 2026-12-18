@@ -3,7 +3,7 @@ import {
   MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace, Color,
   EquirectangularReflectionMapping
 } from 'three'
-import {rand,dist2,type Point} from './land'
+import {rand,dist2,Cells,type Point} from './land'
 import type {Plan,Road} from './plan'
 
 type Brush=CanvasRenderingContext2D
@@ -100,11 +100,15 @@ function surface(p:Plan,roads:Road[],x:number,z:number,span:number,low:boolean) 
     }
   }
   // Keep the square and junction centres clear of shoulder snow from intersecting roads.
-  const junctions=roads.map(r=>r.points[0])
+  const junctions=new Cells<Point>(4)
+  for(const road of roads){
+    junctions.add(road.points[0])
+    junctions.add(road.points[road.points.length-1])
+  }
   for(const road of roads){
     for(let i=1;i<road.points.length;i++){
       const a=road.points[i-1],b=road.points[i]
-      if(a.x*a.x+a.z*a.z<9.5**2 || junctions.some(q=>dist2(a,q)<2.65**2))continue
+      if(a.x*a.x+a.z*a.z<9.5**2 || junctions.has(a,2.65))continue
       const theta=Math.atan2(b.z-a.z,b.x-a.x)
       for(const side of [-1,1]){
         const v=rand(p.key,Math.round(a.x*12),Math.round(a.z*31)+side)

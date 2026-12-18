@@ -179,6 +179,15 @@ export function scatter(p:Plan,cx:number,cz:number,radius:number):Prop[]{
       const pos=walk(pt,yaw,r.width*.5+.92)
       if(!free(pos,5.9)||p.streets.has(pos,r.width*.5+.68))continue
       const kind=t>.83?'bench':'lamp'
+      // Keep all four bench legs grounded, including across cambers.
+      if(kind==='bench'){
+        const h=p.height(pos.x,pos.z)
+        const unstable=[-1,1].some(sign=>{
+          const foot=walk(pos,a,sign*.87)
+          return Math.abs(p.height(foot.x,foot.z)-h)>.058 || p.streets.has(foot,r.width*.5+.44)
+        })
+        if(unstable)continue
+      }
       const prop:Prop={...pos,yaw:yaw+Math.PI,kind,scale:1}
       if(inRange(pos)) items.push(prop)
       fixed.add(prop)
@@ -191,7 +200,7 @@ export function scatter(p:Plan,cx:number,cz:number,radius:number):Prop[]{
     const pt=candidate(i,j)
     if(!inRange(pt)||!free(pt,2.65)||p.streets.has(pt,3.8))continue
     const f=p.forest(pt.x,pt.z)
-    if(pt.rank>.2+f*.9)continue
+    if(pt.rank>.1+f*1.05)continue
     let crowded=false
     for(let u=i-1;u<=i+1;u++)for(let v=j-1;v<=j+1;v++){
       const q=candidate(u,v)
@@ -199,7 +208,7 @@ export function scatter(p:Plan,cx:number,cz:number,radius:number):Prop[]{
     }
     if(crowded)continue
     const r=rand(p.key^81,i,j)
-    const kind=r<.16?'rock':r<.4?'shrub':'fir'
+    const kind=r<.16?'rock':r<.61-.37*f?'shrub':'fir'
     items.push({x:pt.x,z:pt.z,yaw:pt.rank*6.28,scale:.58+.55*rand(p.key^5,i,j),kind})
   }
   return items

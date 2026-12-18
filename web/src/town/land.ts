@@ -90,15 +90,42 @@ export function terrain(seed:string,lots:Cells<Lot>){
     // Keep the entire civic footprint level, even when the headwater lies very close.
     return v+bank*smooth((Math.sqrt(x*x+z*z)-7.2)/5.5)
   }
+  // Survey costs are part of the persisted plot layout. Grade only the
+  // finished surface, so clearing the cache cannot change a house address.
+  function bankHeight(x:number,z:number,d:number) {
+    if(d<1.6) return -.95+1.3*smooth((d+1.2)/2.8)
+    const y=base(x,z)
+    // Cap the height difference by distance to shore. Unlike a constant
+    // blend width this also works where a tall ridge meets the creek.
+    const rise=.185*(d-1.6),delta=y-.35
+    if(Math.abs(delta)<.8*rise)return y
+    const excess=Math.abs(delta)-.8*rise
+    return .35+Math.sign(delta)*(.8*rise+.2*rise*excess/(excess+.2*rise+1e-8))
+  }
+  const padHeights=new WeakMap<Lot,number>()
   function height(x:number,z:number) {
     const d=water(x,z)
-    if(d<1.6) return -.95+1.3*smooth((d+1.2)/2.8)
-    let y=base(x,z)
+    let y=bankHeight(x,z,d)
+    if(d<=1.6) return y
     lots.near(x,z,10.5,(p,d2)=>{
-      const localX=Math.abs(Math.cos(p.yaw)*(x-p.x)-Math.sin(p.yaw)*(z-p.z))
-      const localZ=Math.abs(Math.sin(p.yaw)*(x-p.x)+Math.cos(p.yaw)*(z-p.z))
-      const t=Math.max((localX-6.25)/2.2,(localZ-5.3)/2.7,(Math.sqrt(d2)-8.1)/2.4)
-      y=mix(base(p.x,p.z),y,smooth(t))
+      const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
+      const u=Math.abs(c*(x-p.x)-s*(z-p.z)),v=s*(x-p.x)+c*(z-p.z)
+      const edge=Math.max((u-6.25)/2.2,(Math.abs(v)-5.3)/2.7,(Math.sqrt(d2)-8.1)/2.4)
+      let deck=padHeights.get(p)
+      if(deck===undefined){
+        const gx=p.x+10.5*s,gz=p.z+10.5*c
+        const street=bankHeight(gx,gz,water(gx,gz))
+        const natural=bankHeight(p.x,p.z,water(p.x,p.z))
+        deck=Math.max(street-.92,Math.min(street+.92,natural))
+        padHeights.set(p,deck)
+      }
+      // Ease the front walk over its full length. Leave the footprint and
+      // the garden tree on a single level pad, and taper before the street.
+      const drive=(1-smooth((u-.82)/1.52))*smooth((v-3.4)/1.4)
+      const original=smooth(edge)
+      const ramp=smooth((v-4.35)/5.15)
+      const fade=mix(original,ramp,drive)
+      y=mix(y,deck,(1-fade)*smooth((d-1.6)/.75))
     })
     return y
   }
