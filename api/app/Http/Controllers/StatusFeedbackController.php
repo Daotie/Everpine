@@ -138,12 +138,32 @@ class StatusFeedbackController extends Controller
     public function submitFeedback(Request $r): array
     {
         $data = $r->validate([
-            'category' => 'required|in:bug,suggestion,ui,compatibility,security',
+            'category' => 'required|in:bug,suggestion,ui,compatibility,security,experience,defaults',
             'title' => 'required|string|max:120',
             'description' => 'required|string|max:4000',
             'deviceInfo' => 'nullable|string|max:255',
             'contact' => 'nullable|string|max:120',
         ]);
+
+        $image = $r->input('screenshot');
+        if ($image !== null) {
+            abort_unless(is_string($image) && strlen($image) <= 460000 && str_starts_with($image, 'data:image/jpeg;base64,'), 422, '截图格式或大小不符合要求');
+            $bytes = base64_decode(substr($image, 23), true);
+            $info = $bytes ? @getimagesizefromstring($bytes) : false;
+            abort_unless($info && $info[2] === IMAGETYPE_JPEG && max($info[0], $info[1]) <= 1600, 422, '请重新选择截图');
+            abort_unless(function_exists('imagecreatefromstring') && function_exists('imagejpeg'), 422, '暂不支持截图，请移除后提交文字反馈');
+            $bitmap = @imagecreatefromstring($bytes);
+            abort_unless($bitmap, 422, '无法读取截图');
+            ob_start();
+            try {
+                imagejpeg($bitmap, null, 84);
+                $jpeg = ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            abort_unless($jpeg && strlen($jpeg) <= 600000, 422, '请裁剪截图后重试');
+            $image = base64_encode($jpeg);
+        }
 
         // Cover every field, including optional contact and client-supplied device info.
         foreach ($data as $field) {
@@ -158,6 +178,7 @@ class StatusFeedbackController extends Controller
             'title' => trim($data['title']),
             'description' => trim($data['description']),
             'device_info' => $data['deviceInfo'] ?? null,
+            'screenshot' => $image,
             'contact' => $data['contact'] ?? null,
             'status' => 'open',
             'created_at' => now()->utc(),

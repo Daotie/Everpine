@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAutoDraft } from './autoDraft'
+import { confirmAction } from './confirmAction'
 import { persona } from './persona'
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { Check, ArrowRight, ArrowLeft, Clock3, ChevronLeft, ChevronRight, Music2, Move } from 'lucide-vue-next'
@@ -34,9 +35,11 @@ const info = ref(p.settings)
 const snow = ref(p.tree?.snow ?? true)
 const sway = ref(p.tree?.sway ?? true)
 const growth = ref<Profile['growth']>(p.tree?.growth ?? 'off')
-const visibility = ref<Visibility>(p.tree?.visibility ?? 'public')
+const initialVisibility = p.tree?.visibility ?? 'unlisted'
+const initialCollective = Boolean(p.tree?.collectiveOptIn)
+const visibility = ref<Visibility>(initialVisibility)
 // Only owners who choose to join should appear in the public forest.
-const collectiveOptIn = ref<boolean>(p.tree ? Boolean(p.tree.collectiveOptIn) : false)
+const collectiveOptIn = ref(initialCollective)
 watch(visibility, next => {
   if (next !== 'public') collectiveOptIn.value = false
 })
@@ -57,7 +60,12 @@ const remember = ref(false)
 const clock = ref<ClockChoice>('平安夜')
 const custom = ref('')
 
-const readProfile=()=>({style:style.value, scene:scene.value, lights:lights.value, topper:topper.value, foreground:foreground.value, track:track.value, growth:growth.value, sway:sway.value, snow:snow.value, nickname:nickname.value, greeting:greeting.value, clock:clock.value, custom:custom.value})
+const readProfile=()=>({
+  style:style.value, scene:scene.value, lights:lights.value, topper:topper.value, foreground:foreground.value,
+  track:track.value, growth:growth.value, sway:sway.value, snow:snow.value, nickname:nickname.value,
+  greeting:greeting.value, clock:clock.value, custom:custom.value,
+  visibility:visibility.value, collectiveOptIn:collectiveOptIn.value, initialVisibility, initialCollective,
+})
 const base=JSON.stringify(readProfile())
 const {status:draftStatus,clear:clearDraft}=useAutoDraft(p.gallery?'':'profile:'+(p.tree?.id || 'new'),readProfile,d=>{
   style.value=d.style
@@ -73,12 +81,24 @@ const {status:draftStatus,clear:clearDraft}=useAutoDraft(p.gallery?'':'profile:'
   greeting.value=d.greeting
   clock.value=d.clock
   custom.value=d.custom
+  // Keep the server's permissions when an older draft has no baseline or another device changed it.
+  if (d.initialVisibility === initialVisibility && d.initialCollective === initialCollective) {
+    visibility.value = d.visibility
+    collectiveOptIn.value = d.visibility === 'public' && d.collectiveOptIn
+  }
 },{empty:d=>JSON.stringify(d)===base})
 defineExpose({clearDraft})
 const checkedTime = ref(serverNow())
 const tick = window.setInterval(()=>{checkedTime.value = serverNow()},1000)
 onBeforeUnmount(()=>clearInterval(tick))
-const opens = computed(() => opening(clock.value, custom.value, new Date(checkedTime.value * 1000 || Date.now())))
+// A preset must not jump to the following year while someone is reviewing a locked choice.
+const reference = ref(checkedTime.value)
+watch(checkedTime, now => { if (!reference.value && now) reference.value = now })
+function chooseTime(choice:ClockChoice) {
+  reference.value = checkedTime.value
+  clock.value = choice
+}
+const opens = computed(() => opening(clock.value, custom.value, new Date(reference.value * 1000 || Date.now())))
 const validTime = computed(() => !!p.tree || opens.value === null || (!!checkedTime.value && opens.value > checkedTime.value && opens.value < 4102444800))
 const profileSafety = computed(() => {
   const n = checkContent(nickname.value)
@@ -112,18 +132,31 @@ const previewScale = computed(() =>
 const thumbs = trees.map((_, i) => asImage(treeArt(i, 3, true)))
 
 const visibilityHint = computed(() => {
-  if (visibility.value === 'private') return '只有持有树主密钥的人才能查看这棵树。分享链接无法打开私密树。'
-  if (visibility.value === 'unlisted') return '只有拿到分享链接的人才能访问。你可以随时重置链接，旧链接会立即失效。'
-  return '朋友可以打开分享链接，挂上祝福。到了拆信时间，访客就能读到公开祝福。'
+  if (visibility.value === 'private') return '访客不能通过链接看树或寄信。树主和已授权的阅读设备仍可查看。重新开放后，原链接仍有效，除非你重置链接。'
+  const entry = visibility.value === 'unlisted'
+    ? '不在共生之树展示。拿到链接的人都能访问和转发。加入小镇后，同镇成员也能从小镇拜访。'
+    : '拿到链接的人都能访问。加入小镇后，能看到这座小镇的访客也能拜访。参加共生之树需要单独勾选。'
+  return entry + '访客可见树主昵称、欢迎语和挂件，拆信时间到后可读公开祝福。'
 })
 
-function submit() {
+async function submit() {
+  if (p.busy) return
   if (p.gallery) return emit('select', style.value)
   if (!info.value) {
     info.value = true
     return
   }
   if (valid.value) {
+    const current = p.tree?.visibility ?? 'unlisted'
+    const joining = collectiveOptIn.value && !p.tree?.collectiveOptIn
+    if (joining || (current !== visibility.value && (current === 'private' || visibility.value === 'public'))) {
+      const detail = joining ? '任何人都能从共生之树找到这棵树。' : ''
+      if (!await confirmAction('确认扩大访问范围', detail + visibilityHint.value)) return
+    }
+    if (!p.tree && opens.value && opens.value - checkedTime.value > 180 * 86400) {
+      if (!await confirmAction('确认拆信日期', '距离拆信还有半年以上。你选的是 ' + dateText(opens.value) + '（本地时间），创建后不可更改。')) return
+    }
+    if (!valid.value || p.busy) return
     emit(
       'save',
       {
@@ -193,7 +226,7 @@ function submit() {
         </template>
       </div>
       <div v-else class="scroll">
-        <label>树主昵称 <span>选填 · 公开显示</span><input maxlength="24" v-model="nickname" placeholder="留空显示「匿名朋友」" autocomplete="off"></label>
+        <label>树主昵称 <span>选填 · 看树的人可见</span><input maxlength="24" v-model="nickname" placeholder="留空显示「匿名朋友」" autocomplete="off"></label>
         <button v-if="persona.name && !nickname" class="link" type="button" @click="nickname=persona.name">填入本机昵称</button>
         <label>欢迎语 <span>选填</span><input maxlength="72" v-model="greeting" placeholder="想收到你的一封冬日来信。" autocomplete="off"></label>
         <div v-if="profileSafety" class="filter-alert" role="alert">
@@ -206,14 +239,14 @@ function submit() {
         </div>
         <template v-else>
           <div class="options date-presets">
-            <button v-for="s in times" :key="s" type="button" :aria-pressed="clock === s" @click="clock = s">{{ s }}</button>
+            <button v-for="s in times" :key="s" type="button" :aria-pressed="clock === s" @click="chooseTime(s)">{{ s }}</button>
           </div>
           <input v-if="clock === '自定义'" aria-label="自定义时间" type="datetime-local" v-model="custom" required max="2099-12-31T23:59" />
           <p class="hint" v-if="clock !== '随时可拆'">
             <template v-if="validTime && opens">
               {{ dateText(opens) }}（{{ zone(opens) }}）<template v-if="!isBeijingTimezone(opens)"> · 北京时间 {{ beijingDateText(opens) }}</template>
             </template>
-            <template v-else>请选择未来的本地时间</template>
+            <template v-else>{{ !checkedTime ? '正在核对时间…' : clock === '自定义' ? '请选择未来的本地时间。' : '这个时间已过，请重新选择日期。' }}</template>
             <span class="time-rule"> 创建后不可更改。</span>
           </p>
           <p v-else class="hint">收到后即可拆信，创建后不可更改。</p>
@@ -221,13 +254,13 @@ function submit() {
         <div class="field-title">访问权限</div>
         <div class="visibility-options" role="group" aria-label="圣诞树访问权限">
           <button type="button" :aria-pressed="visibility === 'public'" @click="visibility = 'public'">
-            公开圣诞树<small>默认 · 访客可见</small>
+            公开圣诞树<small>可在小镇被发现</small>
           </button>
           <button type="button" :aria-pressed="visibility === 'unlisted'" @click="visibility = 'unlisted'">
-            仅限链接<small>仅持链接可见</small>
+            链接访问<small>同镇成员也可见</small>
           </button>
           <button type="button" :aria-pressed="visibility === 'private'" @click="visibility = 'private'">
-            私密圣诞树<small>仅树主可见</small>
+            私密圣诞树<small>访客不可见</small>
           </button>
         </div>
         <p class="hint">{{ visibilityHint }}</p>
@@ -270,7 +303,7 @@ function submit() {
         <p class="hint">电台会标注推荐曲，由访客自己点播放。</p>
         <template v-if="!tree">
           <label class="check"><input type="checkbox" v-model="remember">在此浏览器记住树主密钥</label>
-          <p class="hint">免登录。共用设备请勿勾选，创建后请单独备份密钥。</p>
+          <p class="hint">勾选后，密钥会以明文保存在此浏览器。仅在私人设备上使用，创建后请单独备份。</p>
         </template>
       </div>
       <footer class="actions">

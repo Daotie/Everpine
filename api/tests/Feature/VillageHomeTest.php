@@ -45,21 +45,23 @@ final class VillageHomeTest extends TestCase
             'creatorTreeId'=>$owner,'name'=>'迎雪','visibility'=>'approval','homeStyle'=>'mist',
         ])->assertOk()->assertJsonPath('trees.0.houseType','mist')->json('village.slug');
         $url = '/api/villages/'.$slug;
-        $this->getJson("$url/homes/0")->assertOk()->assertJsonPath('look.floor',7);
+        $this->getJson("$url/homes/0")->assertOk()->assertJsonPath('look.floor',7)->assertJsonPath('privacy','members');
+        $this->withoutToken()->getJson("$url/homes/0")->assertForbidden();
         [$id,$b] = $this->tree('北星');
         $this->withToken($b)->postJson("$url/join",['treeId'=>$id,'homeStyle'=>'invalid'])->assertUnprocessable();
         $this->postJson("$url/join",['treeId'=>$id,'homeStyle'=>'harbor'])->assertOk()->assertJsonPath('status','pending');
         $this->getJson("$url/homes/1")->assertNotFound();
         $member = $this->withToken($key)->getJson($url)->assertOk()->assertJsonCount(1,'trees')->json('pendingMembers.0.memberId');
         $this->postJson("$url/members/$member",['action'=>'approve'])->assertOk();
-        $this->withToken($b)->getJson("$url/homes/1")->assertOk()->assertJsonPath('look.floor',5);
+        $this->withToken($b)->getJson("$url/homes/1")->assertOk()->assertJsonPath('look.floor',5)->assertJsonPath('privacy','members');
+        $this->getJson("$url/homes/0")->assertOk()->assertJsonPath('mine',false);
         $this->getJson($url)->assertOk()->assertJsonPath('trees.1.houseType','harbor');
         [$public] = $this->village();
         foreach (['hazel'=>'bear','dawn'=>'piano','berry'=>'easel','harbor'=>'telescope','mist'=>'fox'] as $style=>$feature) {
             [$tree,$token] = $this->tree('雪花');
             $slot = $this->withToken($token)->postJson("$public/join",['treeId'=>$tree,'homeStyle'=>$style])->assertOk()->json('slot');
             $home = "$public/homes/$slot";
-            $initial = $this->getJson($home)->assertOk()->assertJsonPath('version',0)->json();
+            $initial = $this->getJson($home)->assertOk()->assertJsonPath('version',0)->assertJsonPath('privacy','members')->json();
             $this->assertContains($feature, array_column($initial['items'],'kind'));
             $data = Arr::only($initial, ['version','items','look','privacy']);
             $data['look']['wall'] = 1;

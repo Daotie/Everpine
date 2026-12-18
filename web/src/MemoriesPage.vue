@@ -197,7 +197,7 @@ async function decryptTreeBook(entry: LoadedTree): Promise<KeepsakeBook> {
 }
 
 async function exportPdf(entry: LoadedTree) {
-  if (!await confirmAction('打印纪念册', '导出纪念册会在本机解密你的私密祝福并生成明文打印视图，不再受原 E2EE 保护。继续吗？')) return
+  if (!await confirmAction('打印纪念册', '打印时会在本机解密私密祝福。拿到纸质副本或打印文件的人都能阅读。继续吗？')) return
   exporting.value = true
   try {
     const book = await decryptTreeBook(entry)
@@ -260,7 +260,7 @@ async function exportEncrypted(entry: LoadedTree) {
 /** Inherit previous year's visual style ONLY — never copies private wishes! */
 async function inheritYear(entry: LoadedTree) {
   const nextYear = Math.max(new Date().getFullYear(), (entry.tree.year || 2026) + 1)
-  const access = entry.tree.visibility === 'public' ? '公开' : entry.tree.visibility === 'unlisted' ? '仅限链接' : '仅自己可见'
+  const access = entry.tree.visibility === 'public' ? '公开' : entry.tree.visibility === 'unlisted' ? '链接访问，链接可转发' : '私密，分享链接不可访问'
   if (!await confirmAction('创建新树', `基于「${entry.tree.nickname || '冬枝'}」的外观、动效和配乐创建 ${nextYear} 年新树？\n沿用访问范围（${access}），12 月 24 日 20:00（UTC+8）拆信。不复制昵称、欢迎语和祝福，不加入共生之树。请单独备份新密钥。`)) return
   busy.value = true
   error.value = ''

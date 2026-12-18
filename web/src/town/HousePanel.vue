@@ -297,8 +297,14 @@ function tint(i:number){
   const key=selectedKey.value
   if(i!==look.value[key])paint({...look.value,[key]:i})
 }
-function access(value:Home['privacy']){
+async function access(value:Home['privacy']){
   if(!owner.value||leaving.value||conflict.value||home.value.privacy===value)return
+  const previous = home.value.privacy
+  if(value==='public' || previous==='private'){
+    const audience = value==='public'?'能进入这座小镇的所有访客':'已加入这座小镇的居民'
+    if(!await confirmAction('扩大进屋范围',audience+'都能看到室内装修和已有留言，保存后立即生效。要继续吗？'))return
+    if(!owner.value||leaving.value||conflict.value||home.value.privacy!==previous)return
+  }
   apply({...snapshot(home.value),privacy:value},chosen.value)
   void flush()
 }

@@ -763,6 +763,7 @@ onBeforeUnmount(() => { chalet.onload=solstice.onload=null;clearTimeout(pulseTim
         <h2 class="v-h1" id="settle-title">在小镇安个家</h2>
         <template v-if="selectedKey">
           <p class="v-sub">{{ keyring.find(r=>r.key.tree===selectedKey?.tree)?.name || '我的树' }}会种在院子里。入住后，家具和配色都可以调整。</p>
+          <p class="v-sub">公开树可由所有进镇的人拜访。选「链接访问」时，同镇居民也能取得树链接。私密树不能申请入住。小屋可在装修时另设访问范围。</p>
           <StarterStyle v-model="joinStyle"/>
         </template>
         <p v-else class="v-sub">先种一棵自己的树，或用恢复卡找回它。再打开邀请链接，就能选小屋了。</p>
@@ -802,7 +803,8 @@ onBeforeUnmount(() => { chalet.onload=solstice.onload=null;clearTimeout(pulseTim
               </select>
             </label>
           </div>
-          <p class="v-access"><Shield/>{{ ({unlisted:'持有邀请链接的人可以查看和加入，小镇不会出现在广场。',public:'所有人都能在广场找到并加入小镇。',private:'仅成员可查看小镇。新居民需要通过邀请链接加入。',approval:'收到入镇申请后，由镇长或管理员审核。'})[vVis] }}</p>
+          <p class="v-access"><Shield/>{{ ({unlisted:'小镇不在广场展示。拿到邀请链接的人都能查看，树主可凭邀请加入。',public:'所有人都能从广场进镇，树主可直接加入。',private:'仅成员可查看小镇。新居民需要通过邀请链接加入。',approval:'小镇不在广场展示。拿到地址的人可以查看，入住须经镇长或管理员批准。'})[vVis] }}</p>
+          <p class="v-sub">创建后，公开树可由进镇的人拜访，选「链接访问」的树会向同镇居民提供链接。小屋有单独的访问设置。</p>
           <label>小镇介绍<textarea v-model="vDesc" maxlength="200" rows="2" placeholder="写一句欢迎语（选填）"></textarea></label>
           <fieldset class="v-themes"><legend>场景主题</legend>
             <label v-for="(label,id) in themeNames" :key="id" :data-scene="id">

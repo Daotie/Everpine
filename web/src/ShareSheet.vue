@@ -6,7 +6,7 @@ import {
   Share2, Image as ImageIcon, Download, Copy, MessageSquareQuote, QrCode,
   MailCheck, MailX, RefreshCw, ExternalLink, LoaderCircle,
 } from 'lucide-vue-next'
-import { titleOf, type Tree } from './api'
+import { type Tree } from './api'
 import { preparePoster } from './poster'
 import {
   detectShareCapabilities, defaultInviteCopy, posterFilename, dataUrlToPngFile,
@@ -32,7 +32,7 @@ const emit = defineEmits<{
 
 const caps = detectShareCapabilities()
 const inviteCopy = ref(defaultInviteCopy(props.tree, props.url))
-const {status:draftStatus}=useAutoDraft('invitation:'+props.tree.id+':'+props.tree.share,
+const {status:draftStatus}=useAutoDraft(()=>'invitation:'+props.tree.id+':'+props.tree.share,
   ()=>({copy:inviteCopy.value}),d=>{inviteCopy.value=d.copy},
   {empty:d=>!d.copy || d.copy===defaultInviteCopy(props.tree,props.url)})
 const showQr = ref(false)
@@ -44,9 +44,9 @@ const posterError = ref('')
 
 const visibilityLabel = computed(() => {
   const v = props.tree.visibility ?? 'public'
-  if (v === 'private') return '私密圣诞树（仅树主可见）'
-  if (v === 'unlisted') return '仅限持有链接访问'
-  return '公开圣诞树（不向搜索引擎索引）'
+  if (v === 'private') return '私密圣诞树（访客不能通过链接进入）'
+  if (v === 'unlisted') return '链接访问。拿到链接的人和已加入小镇的同镇成员都可访问。'
+  return '公开圣诞树。链接可转发，加入小镇或参加共生之树后还可从那里进入。'
 })
 
 // Pre-render and cache the 1200x1920 PNG poster & File ahead of click so
@@ -61,10 +61,10 @@ async function warmPosterCache() {
   try {
     const draw = await preparePoster(props.tree, props.url, props.page, props.scale, props.local)
     if (seq !== prepareSeq) return
-    const dataUrl = await draw({ template: 'harbor', title: '', nickname: true, ornaments: true })
+    const dataUrl = await draw({ template: 'harbor', title: '', nickname: false, ornaments: false })
     if (seq !== prepareSeq) return
     cachedPosterUrl.value = dataUrl
-    cachedPosterFile.value = dataUrlToPngFile(dataUrl, posterFilename(props.tree.nickname))
+    cachedPosterFile.value = dataUrlToPngFile(dataUrl, posterFilename())
   } catch {
     if (seq === prepareSeq) posterError.value = '海报预生成失败，仍可点击「生成海报」重试'
   } finally {
@@ -75,30 +75,37 @@ async function warmPosterCache() {
 async function ensureQr() {
   if (qrDataUrl.value) return
   try {
-    qrDataUrl.value = await QRCode.toDataURL(props.url, {
+    const target = props.url
+    const result = await QRCode.toDataURL(target, {
       errorCorrectionLevel: 'M',
       margin: 2,
       width: 360,
       color: { dark: '#102840', light: '#fffdf7' },
     })
+    if (target === props.url) qrDataUrl.value = result
   } catch {
     emit('status', '二维码生成失败，请直接复制链接', true)
   }
 }
 
-watch(() => props.url, nextUrl => {
-  inviteCopy.value = defaultInviteCopy(props.tree, nextUrl)
+watch([() => props.url, () => props.tree.accepting, () => props.tree.visibility], ([nextUrl], [previousUrl, previousAccepting]) => {
+  // Keep the owner's draft when only the receiving switch changes.
+  if (nextUrl !== previousUrl || inviteCopy.value === defaultInviteCopy({ ...props.tree, accepting: previousAccepting }, previousUrl)) {
+    inviteCopy.value = defaultInviteCopy(props.tree, nextUrl)
+  }
+  ++prepareSeq
+  preparingPoster.value = false
   qrDataUrl.value = ''
   cachedPosterUrl.value = ''
   cachedPosterFile.value = null
   if (showQr.value) void ensureQr()
-  if (caps.canShareFiles) void warmPosterCache()
+  if (caps.canShareFiles && props.tree.visibility !== 'private') void warmPosterCache()
 })
 
 onMounted(() => {
   // Pre-warm high-res PNG File ahead of click when OS file sharing is supported,
   // preserving synchronous transient user activation inside navigator.share({ files }).
-  if (caps.canShareFiles) void warmPosterCache()
+  if (caps.canShareFiles && props.tree.visibility !== 'private') void warmPosterCache()
 })
 
 async function toggleQr() {
@@ -107,7 +114,7 @@ async function toggleQr() {
 }
 
 async function onSystemShare() {
-  const title = titleOf(props.tree) + ' · 冬枝 Everpine'
+  const title = '冬枝 Everpine'
   // If browser supports combining poster file + text/link and poster is already cached, offer full share.
   if (caps.canShareCombo && cachedPosterFile.value) {
     const res = await sharePosterNative(cachedPosterFile.value, {
@@ -134,14 +141,14 @@ async function onSharePosterFile() {
     emit('openPoster')
     return
   }
-  const title = titleOf(props.tree) + ' · 冬枝邀请海报'
+  const title = '冬枝邀请海报'
   const res = await sharePosterNative(cachedPosterFile.value, {
     title,
     text: inviteCopy.value,
     url: props.url,
     allowCombo: caps.canShareCombo,
   })
-  if (res.status === 'shared') emit('status', '已分享高清海报')
+  if (res.status === 'shared') emit('status', '已调起系统分享')
   else if (res.status === 'cancelled') return
   else {
     emit('status', res.message, res.status === 'error')
@@ -162,7 +169,7 @@ async function quickSavePoster() {
     return
   }
   const a = document.createElement('a')
-  a.download = posterFilename(props.tree.nickname)
+  a.download = posterFilename()
   a.href = cachedPosterUrl.value
   a.click()
   emit('status', '已请求下载高清海报。想换模板，可以点「生成海报」。')
@@ -171,14 +178,20 @@ async function quickSavePoster() {
 
 <template>
   <div class="simple share-sheet">
-    <h2>{{ tree.accepting ? '邀请朋友来挂祝福' : '分享这棵冬枝' }}</h2>
+    <h2>{{ tree.visibility === 'private' ? '分享设置' : tree.accepting ? '邀请朋友来挂祝福' : '分享这棵冬枝' }}</h2>
     <p v-if="local" class="notice">本地预览 · 链接和二维码仅本机可用，其他设备暂时无法访问。</p>
-    <p v-if="tree.visibility === 'private'" class="notice">当前设为私密圣诞树，访客暂时无法通过分享链接访问。可在「装扮 → 树主设置」中调整权限。</p>
-    <p class="hint">当前权限：{{ visibilityLabel }}</p>
+    <p v-if="tree.visibility === 'private'" class="notice">如需邀请访客，请先在「空间设置」点「下一步」，调整访问权限。</p>
+    <p v-else class="hint">请用下方链接或二维码邀请朋友。浏览器地址是树主管理页，访客无法用它看树。</p>
+    <p class="hint">{{ visibilityLabel }}</p>
 
+    <label v-if="tree.visibility === 'private'">公开链接
+      <input :value="url" readonly aria-describedby="private-share">
+    </label>
+    <p v-if="tree.visibility === 'private'" id="private-share" class="hint">当前链接已停用。改为允许链接访问后，旧链接会重新生效。如不想继续使用，可在下方重置。</p>
+    <template v-else>
     <div v-if="caps.canShare" class="native-share-row">
       <button type="button" class="primary block" :disabled="busy" @click="onSystemShare">
-        <Share2 />系统分享（推荐）
+        <Share2 />系统分享
       </button>
       <button
         v-if="caps.canShareFiles"
@@ -201,7 +214,7 @@ async function quickSavePoster() {
       <input :value="url" readonly @focus="($event.target as HTMLInputElement).select()">
     </label>
 
-    <label>邀请文案 <span>可自定义 · 不含任何私密信息</span>
+    <label>邀请文案 <span>可自定义 · 请勿填写密钥或私密内容</span>
       <textarea v-model="inviteCopy" rows="3" maxlength="260" spellcheck="false"></textarea><small role="status" v-if="draftStatus">{{draftStatus}}</small>
     </label>
 
@@ -213,11 +226,12 @@ async function quickSavePoster() {
       <button type="button" class="minor share-grid-wide" :aria-expanded="showQr" @click="toggleQr"><QrCode />{{ showQr ? '收起分享二维码' : '查看分享二维码' }}</button>
     </div>
 
+    <p class="hint">快速保存和分享的海报不附昵称、挂件或数量。想加入这些内容，请选「生成海报」。打开链接后，访客仍能看到树上的公开资料。</p>
     <p v-if="posterError" class="hint">{{ posterError }}</p>
 
     <div v-if="showQr" class="qr-drawer">
       <img v-if="qrDataUrl" :src="qrDataUrl" alt="冬枝分享二维码，可扫码或长按保存" />
-      <p class="hint">二维码仅包含公开访问链接与公钥指纹，不含树主密钥或私密正文。手机端可长按保存。</p>
+      <p class="hint">二维码只含分享链接与公钥指纹，不含树主密钥或私密正文。手机端可长按保存。</p>
     </div>
 
     <p class="hint">
@@ -225,11 +239,13 @@ async function quickSavePoster() {
       <span v-if="!caps.canShare && !caps.isWeChat"><ExternalLink class="inline-icon" /> 当前浏览器未开放系统分享面板，可使用上方复制、海报与二维码方式。</span>
     </p>
 
+    </template>
+
     <div class="receipt-state">
       <component :is="tree.accepting ? MailCheck : MailX" />
       <div>
         <b>{{ tree.accepting ? '正在接收祝福' : '已暂停收信' }}</b>
-        <p>{{ tree.accepting ? '暂停后仍可查看已有祝福。' : '恢复后朋友可用原链接挂祝福。' }}</p>
+        <p>{{ tree.accepting ? '暂停后仍可查看已有祝福。' : '恢复后，能访问这棵树的朋友可以挂祝福。' }}</p>
       </div>
       <button class="link" @click="emit('toggleReceiving')" :disabled="busy">{{ tree.accepting ? '暂停收信' : '恢复收信' }}</button>
     </div>

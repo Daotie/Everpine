@@ -29,7 +29,7 @@ const error = ref('')
 const drafts = ref<number|string>('…')
 void listDrafts().then(countAutoDrafts).then(n=>{drafts.value=n}).catch(()=>{drafts.value='未知'})
 const sent = ref(listSentReceipts().length)
-const visibility = {public:'公开',private:'仅树主可见',unlisted:'仅链接可见'}
+const visibility = {public:'公开',private:'私密 · 分享链接不可访问',unlisted:'链接访问 · 可转发，同镇居民也可拜访'}
 const format = (fp: string) => fp.match(/.{4}/g)?.join(' ').toUpperCase()
 let revision = 0
 let verification = 0
@@ -150,7 +150,7 @@ function inventory() {
     </header>
     <main v-if="!security">
       <h1>隐私与数据</h1>
-      <p>无需注册。请另存加密恢复卡，换设备时可以用它找回树。私钥在设备上生成，开启云备份后服务器仅保存加密副本。</p>
+      <p>无需注册。请将加密恢复卡与口令分开保管，换设备时需要同时使用。私钥在设备上生成，开启云备份后服务器仅保存加密副本。</p>
       <p v-if="notice" role="status">{{ notice }}</p><p v-if="error" role="alert">{{ error }}</p>
       <section>
         <div class="line"><h2><KeyRound/>本机的树 · {{ keyring.length }}</h2>
@@ -159,7 +159,7 @@ function inventory() {
             <button v-if="owned.length" :disabled="pending || busy" @click="inventory"><Download />导出数据清单</button>
           </div>
         </div>
-        <p v-if="!keyring.length">这里还没有恢复卡。可在首页「我的树」导入 EP1 密钥。</p>
+        <p v-if="!keyring.length">这里还没有树。可在首页「我的树」用密钥或加密恢复卡找回。</p>
         <article class="line" v-for="card in keyring" :key="card.key.tree">
           <div><h3>{{ card.name }}</h3>
             <small :key="checked[card.key.tree] ? 'ready' : pending ? 'checking' : 'unavailable'">{{ card.saved ? '此浏览器已保存' : '仅当前页面' }} ·
@@ -187,8 +187,8 @@ function inventory() {
       <section>
         <h2>冬枝会保存哪些信息？</h2>
         <div class="columns">
-          <p>服务器保存树的设置、公钥和公开祝福。私密祝福的正文和附件会加密后保存，服务器仍能看到署名、挂件、时间、文件大小和你选择展示的字数或区间。</p>
-          <p>匿名发布仍可能留下网络记录。安全和限流记录可能包含 IP 地址。请勿在公开署名、反馈或分享链接中写入私密内容。</p>
+          <p>服务器保存树的设置、公钥和公开祝福。公开祝福的正文以明文保存，访客须在拆信时间到达后才能从树上阅读。私密祝福的正文和附件会加密后保存，服务器仍能看到署名、挂件、时间、文件大小和你选择展示的字数或区间。</p>
+          <p>不署名只影响名字展示，访问记录中可能包含 IP 地址。请勿在公开署名、反馈或分享链接中写入私密内容。</p>
         </div>
       </section>
       <section>
@@ -212,9 +212,9 @@ function inventory() {
       </section>
       <section>
         <h2><Bell/>通知与日历</h2>
-        <p>站内通知默认开启。邮箱和微信仅用于你选择的提醒、解除绑定和自愿开启的云备份额外验证。验证码 10 分钟内有效，不能单独恢复树主身份。解绑前请先备份，原验证方式在解绑后失效。外部提醒不含私密正文、附件或密钥。</p>
+        <p>站内通知默认开启，站外提醒需另行订阅。邮箱和微信仅用于你选择的提醒、解除绑定和自愿开启的云备份额外验证。验证码 10 分钟内有效，不能单独恢复树主身份。解绑前请先备份，原验证方式在解绑后失效。外部提醒不含私密正文、附件或密钥。</p>
         <div class="columns">
-          <p>申请邮件订阅时，冬枝会通过本站选用的邮件服务商（Brevo、Resend 或其他邮件服务器）发送验证码。确认后才发送日常提醒。服务商会处理收件地址和邮件内容。我们会记录退信，以便停止向无效地址发送邮件。</p>
+          <p>申请邮件订阅时，冬枝会通过本站选用的邮件服务商（Brevo、Resend 或其他邮件服务器）发送验证码。确认后才发送日常提醒。服务商会处理收件地址和邮件内容。冬枝会记录退信，并停止向无效地址发送邮件。</p>
           <p>微信通知由 PushPlus 提供。扫码后，PushPlus 会核验好友关系并处理通知。冬枝只关联好友令牌，不保存你的微信昵称、头像和性别。</p>
           <p>启用浏览器推送后，浏览器的推送服务会处理订阅地址和推送请求。你可在「通知中心」取消订阅。取消某个日历推送，请在「本机提醒」中点开对应日程。</p>
           <p>选择 Google 或 Outlook 日历时，对方会收到通用事件名称和时间。导入后如需变更，请在所用日历中编辑或删除。清除本机记录不会取消已订阅的外部通知。</p>
@@ -242,8 +242,8 @@ function inventory() {
       </section>
       <section>
         <h2><ShieldCheck />私密来信如何投递</h2>
-        <p>私密信件的正文和附件在浏览器中加密后上传。服务器按约定的时间开放密文，树主再用私钥解密。修改设备时间无法提前取信。寄件人仍可保留原稿。</p>
-        <p>新私密祝福选择隐藏字数或只显示区间时，浏览器会先填充正文再加密。服务器仍能看到大致的大小范围、附件类型和大小，以及你选择公开的信息。</p>
+        <p>私密信件的正文和附件在浏览器中加密后上传。到拆信时间，服务器才向树主和已授权的阅读设备提供密文，由设备用私钥解密。这个时间由服务器控制，密文本身没有时间锁。寄信人仍可保留原稿。</p>
+        <p>寄出新的私密祝福时，如果选择隐藏字数或只显示区间，浏览器会先填充正文再加密。服务器仍能看到大致的大小范围、附件类型和大小，以及你选择公开的信息。</p>
         <p>请在可信设备上打开冬枝。网页或设备被篡改时，输入的内容和本机密钥可能泄露。核对指纹可以确认公钥是否一致。要确认收件人身份，请通过熟悉的联系方式向对方核实。</p>
         <details><summary>查看加密协议与验证范围</summary>
           <ul>

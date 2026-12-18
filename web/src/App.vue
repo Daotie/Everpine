@@ -17,6 +17,7 @@ import type { ComposeExtras } from './Composer.vue'
 import { previewFields } from './wishPreview'
 const Composer = defineAsyncComponent(() => import('./Composer.vue'))
 import TopControls from './TopControls.vue'
+import { t as translate, locale } from './i18n'
 const Mailbox = defineAsyncComponent(() => import('./Mailbox.vue'))
 const Reader = defineAsyncComponent(() => import('./Reader.vue'))
 const ShareSheet = defineAsyncComponent(() => import('./ShareSheet.vue'))
@@ -694,7 +695,7 @@ async function route(initial = false) {
     } else if (mine) {
       const key = keyring.value.find(r => r.key.tree === mine[1])?.key
       if (!key) {
-        pageError.value = '用树主密钥找回这棵树'
+        pageError.value = '这里是树主管理页。访客请向树主索取「邀请朋友」生成的链接。树主可以用密钥找回这棵树。'
         modal('keys')
         return
       }
@@ -729,7 +730,7 @@ async function publicTree(t: Tree, background = false) {
   } catch (e) {
     const stillIdle = !background || (!panel.value && !busy.value && !document.hidden)
     if (e instanceof RequestError && (e.status === 404 || e.status === 403) && seq === sequence && tree.value === t && !owner.value && stillIdle) {
-      expirePage(e.status === 403 ? '这棵圣诞树已设为私密，仅树主本人可访问。' : '这条分享链接已失效，请向树主索取新链接。')
+      expirePage(e.status === 403 ? '这棵树已设为私密，分享链接暂时无法访问。' : '这条分享链接已失效，请向树主索取新链接。')
     }
     throw e
   }
@@ -1195,7 +1196,7 @@ async function read(w: Wish, list?: Wish[]) {
         if (seq === readSeq) {
           activeReplies.value = (repRes.replies || []).map(r => ({
             id: r.id,
-            content: r.private ? '（已使用发送者公钥端到端加密寄出，仅原发送者可解密）' : (r.content || ''),
+            content: r.private ? '（回信已加密，需使用寄信时生成的回信密钥阅读）' : (r.content || ''),
             paper: r.paper,
             private: r.private,
             createdAt: r.createdAt,
@@ -1231,7 +1232,7 @@ function sendReply(payload: { wish: Wish; content: string; paper: StationeryId; 
     payload.done?.()
     if (seq === readSeq) activeReplies.value.push({
       id: 'local-' + Date.now(),
-      content: payload.encrypted ? '（已使用发送者公钥端到端加密寄出，仅原发送者可解密）' : payload.content,
+      content: payload.encrypted ? '（回信已加密，需使用寄信时生成的回信密钥阅读）' : payload.content,
       paper: payload.paper,
       private: payload.encrypted,
       createdAt: Math.floor(Date.now() / 1000),
@@ -1384,6 +1385,13 @@ async function deleteWish(w: Wish) {
   })
 }
 
+async function reportStatus(id:string,done:(status:string)=>void) {
+  if(!owner.value || tree.value?.deviceAccess)return
+  try {
+    const result=await currentOwnerRequest<{status:string|null}>('/wishes/'+id+'/report')
+    done(result.status || '')
+  } catch {done('unknown')}
+}
 function reportWish(payload: { wish: Wish; category: string; note: string; includePlaintext: boolean; done?:()=>void }) {
   if (!owner.value) return
   void perform(async () => {
@@ -1394,7 +1402,7 @@ function reportWish(payload: { wish: Wish; category: string; note: string; inclu
       plaintext: payload.includePlaintext ? body.value : null,
     })
     payload.done?.()
-    notify('举报已记录，你也可以直接隐藏或删除这封祝福')
+    notify('已记录举报。再次打开「举报」可查看处理进度。')
   })
 }
 
@@ -1419,9 +1427,10 @@ async function backToEditor() {
 }
 
 async function reloadLayout() {
-  if (!await allowLayoutExit()) return
+  if (busy.value || (layoutDirty.value && !await confirmAction('重新载入布局', '将用树上的最新位置替换当前布局草稿。要继续吗？'))) return
   void perform(async () => {
     const freshTree = await currentOwnerRequest()
+    await layoutEditor.value?.clearDraft()
     update(freshTree)
     layoutDirty.value = false
     layoutConflict.value = false
@@ -1507,35 +1516,35 @@ function onShareStatus(msg: string, isErr = false) {
     <WinterSky :scene="tree ? current.scene : 3" :foreground="current.foreground" :snow="showSnow" />
     <NoticePopup :manager="canEditTree" :has-keys="!!keyring.length" @action="newsAction" :now="now" :hidden="!!panel || !!selection || loading || busy || !!pageError" @inbox="modal('notifications')" />
     <nav>
-      <button class="brand" @click="home" aria-label="冬枝首页"><img src="/pine.svg" alt=""><b>Everpine</b><span>冬枝</span></button>
+      <button class="brand" @click="home" :aria-label="translate('home')"><img src="/pine.svg" alt=""><b>Everpine</b><span>冬枝</span></button>
       <aside>
         <TopControls :due="noticeCount" :tree="current" :owner="!!owner && !tree?.deviceAccess" :progress="growthProgress" @preview="demoGrowth = $event" @edit="editEffects = true; modal('edit')" @navigate="navigateTo" @notifications="modal('notifications')" @keys="modal('keys')" />
-        <button class="nav-card my-tree" title="我的树" aria-label="我的树" @click="modal('keys')"><KeyRound />我的树</button>
+        <button class="nav-card my-tree" :title="translate('myTrees')" :aria-label="translate('myTrees')" @click="modal('keys')"><KeyRound />{{ translate('myTrees') }}</button>
       </aside>
     </nav>
     <section v-if="pageError || loading" class="unavailable">
-      <h2>{{ loading ? '正在寻找冬枝…' : pageError }}</h2>
-      <button v-if="!loading" class="cta" @click="home">返回首页</button>
+      <h2>{{ loading ? translate('loading') : pageError }}</h2>
+      <button v-if="!loading" class="cta" @click="home">{{ translate('goHome') }}</button>
     </section>
     <section v-else class="stage">
       <div class="intro" v-if="!tree">
         <div class="eyebrow"><i /> A little warmth, privately shared. <i /></div>
-        <h1>把祝福，<br>挂在<em>冬枝</em>上</h1>
+        <h1>{{ translate('homeTitle') }}<br>{{ locale === 'en' ? ' ' : '' }}{{ translate('homeVerb') }}<em>{{ translate('homeBrand') }}</em>{{ translate('homeEnd') }}</h1>
         <svg class="trail" viewBox="0 0 205 120" aria-hidden="true">
           <path d="M4 100C85 120 118 60 88 57C53 53 89 117 160 38" stroke="#f9d49a" stroke-width="1.6" stroke-dasharray="5 6" fill="none" />
           <g transform="translate(144 17) rotate(-22)"><rect width="47" height="33" rx="3" fill="#ffe8c5" /><path d="M2 30L20 15M26 15L45 30M1 2L23 20L46 2" stroke="#d68f62" fill="none" stroke-width="1.6" /><path d="M23 23Q11 15 18 13Q21 12 23 15Q28 9 30 15Q31 18 23 23" fill="#cc4c40" /></g>
         </svg>
-        <p>种下一棵树，收集朋友们的祝福。<br>等约好的那天，再一封封拆开。</p>
+        <p>{{ translate('introStart') }}<br>{{ locale === 'en' ? ' ' : '' }}{{ translate('introEnd') }}</p>
         <div class="hero-actions">
-          <button v-if="keyring.length" class="cta" :disabled="busy" @click="recover(recentCards()[0].key)"><TreePine />回到我的树<ArrowRight /></button>
-          <button v-else class="cta" @click="anotherTree"><Sprout />种下我的树<ArrowRight /></button>
-          <button class="outline" @click="compose"><MailPlus />试挂祝福</button>
+          <button v-if="keyring.length" class="cta" :disabled="busy" @click="recover(recentCards()[0].key)"><TreePine />{{ translate('backToTree') }}<ArrowRight /></button>
+          <button v-else class="cta" @click="anotherTree"><Sprout />{{ translate('plantTree') }}<ArrowRight /></button>
+          <button class="outline" @click="compose"><MailPlus />{{ translate('tryWish') }}</button>
         </div>
       </div>
       <div v-else class="intro real" :class="{ long: (tree.nickname?.length ?? 0) > 10 || (tree.greeting?.length ?? 0) > 38 }">
         <div class="eyebrow"><i />{{ owner ? '我的冬枝' : '冬日来信' }}<i /></div>
         <h1>{{ titleOf(tree) }}</h1>
-        <p>{{ tree.greeting || '想收到你的一封冬日来信。' }}</p>
+        <p>{{ tree.greeting || (tree.accepting ? '想收到你的一封冬日来信。' : '欢迎来看看这棵冬枝。') }}</p>
         <div v-if="locked && tree.opensAt" class="opening-time">
           <div class="stamp"><LockKeyhole /><span>{{ dateText(tree.opensAt) }}<span class="when">（{{ zone(tree.opensAt) }}）拆信</span></span></div>
           <div class="till">距离拆信 <time role="timer">{{ remaining(tree.opensAt, now) }}</time> <button class="calendar-link" @click="chooseCalendar('letter',tree.opensAt)">添加提醒</button></div>
@@ -1550,9 +1559,9 @@ function onShareStatus(msg: string, isErr = false) {
           <button v-else class="outline" @click="anotherTree"><Sprout />我也种一棵</button>
         </div>
         <div v-if="owner && !tree.deviceAccess" class="tools">
-          <button @click="modal('edit')"><PencilLine />装扮</button>
+          <button @click="modal('edit')"><PencilLine />空间设置</button>
           <button @click="modal('card')"><KeyRound />密钥</button>
-          <button v-if="tree.accepting" @click="compose"><MailPlus />挂祝福</button>
+          <button v-if="tree.accepting" @click="compose"><MailPlus />挂个祝福</button>
           <button v-else @click="modal('share')"><MailX />已暂停收信</button>
         </div>
       </div>
@@ -1576,8 +1585,8 @@ function onShareStatus(msg: string, isErr = false) {
           />
           <WishSign :count="visible.length" />
           <template v-if="!tree">
-            <button class="arrow prev" aria-label="上一棵树" title="上一棵树" @click="previewTree(-1)"><ChevronLeft /></button>
-            <button class="arrow next" aria-label="下一棵树" title="下一棵树" @click="previewTree(1)"><ChevronRight /></button>
+            <button class="arrow prev" :aria-label="translate('prevTree')" :title="translate('prevTree')" @click="previewTree(-1)"><ChevronLeft /></button>
+            <button class="arrow next" :aria-label="translate('nextTree')" :title="translate('nextTree')" @click="previewTree(1)"><ChevronRight /></button>
           </template>
         </div>
         <div class="pager" v-if="pages.length > 1" role="group" aria-label="祝福翻页" :data-page="pageIndex + 1" :data-count="pages.length">
@@ -1586,7 +1595,7 @@ function onShareStatus(msg: string, isErr = false) {
           <button aria-label="下一页祝福" @click="flip(1)"><ChevronRight /></button>
           <span aria-live="polite" class="sr-only">第 {{ pageIndex + 1 }} 页，共 {{ pages.length }} 页</span>
         </div>
-        <button v-if="!tree" class="tree-label" @click="modal('gallery')" title="查看全部树木" aria-haspopup="dialog">
+        <button v-if="!tree" class="tree-label" @click="modal('gallery')" :title="translate('gallery')" aria-haspopup="dialog">
           <LayoutGrid /><b :key="current.style">{{ trees[current.style][0] }}</b>
           <span>{{ String(current.style + 1).padStart(2, '0') }} / {{ trees.length }}</span>
         </button>
@@ -1594,8 +1603,8 @@ function onShareStatus(msg: string, isErr = false) {
       </div>
     </section>
     <footer class="bottom">
-      <button aria-label="玩法说明" @click="modal('about')"><CircleHelp /><span>玩法<span class="help-long">说明</span></span></button>
-      <span v-if="!tree && !pageError && !loading"><span>示例树 · </span>试挂不保存</span>
+      <button :aria-label="translate('howToPlay')" @click="modal('about')"><CircleHelp /><span>{{ translate('howToPlay') }}</span></button>
+      <span v-if="!tree && !pageError && !loading"><span>示例树 · </span>{{ translate('demoHint') }}</span>
     </footer>
     <div v-if="toast && !panel" class="toast" role="status">{{ toast }}</div>
   </main>
@@ -1643,6 +1652,7 @@ function onShareStatus(msg: string, isErr = false) {
       <NotificationCenter :manager="canEditTree" @action="newsAction" v-else-if="panel === 'notifications'" :owner-id="owner?.tree" :cards="keyring" :now="now" :show-settings="calendarSettings" @settings-opened="calendarSettings=false" @keys="modal('keys')" @route="navigateTo" @read="(id,remaining) => {if(tree?.id === id) tree.unreadNotifications=remaining}"/>
       <div class="simple identity-area" v-else-if="panel === 'keys'">
         <h2>我的冬枝</h2>
+        <p v-if="pageError" class="hint" role="status">{{ pageError }}</p>
         <div class="home-grid" aria-label="我的冬枝快捷入口">
           <button v-if="owner" @click="modal('inbox')"><Mail/>我的信箱</button>
           <button @click="showSent"><MailPlus/>我寄出的祝福</button>
@@ -1668,7 +1678,7 @@ function onShareStatus(msg: string, isErr = false) {
             <div class="identity-expand" v-if="identityStep==='devices'"><DeviceList :owner="owner" :key="owner.tree"/></div>
           </template>
         </template>
-        <h3>我的树</h3>
+        <h3>{{ translate('myTrees') }}</h3>
         <PersonaEditor/>
         <div class="list" v-if="keyring.length">
           <div class="tree-line" v-for="r in recentCards()" :key="r.key.tree">
@@ -1797,12 +1807,12 @@ function onShareStatus(msg: string, isErr = false) {
       <div v-else-if="panel === 'about'" class="simple">
         <h2>冬枝怎么玩？</h2>
         <h3>01　挑一棵树</h3>
-        <p>点树两侧的箭头换树，点下方的树名查看全部 20 款。种下后，记得备份树主密钥，以后换设备也能找回。</p>
+        <p>点树两侧的箭头换树，点树名查看全部 {{ trees.length }} 款。种下后，请备份树主密钥。换设备时可在「我的树」恢复。</p>
         <h3>02　邀请朋友</h3>
-        <p>把链接或海报发给朋友。他们可以挑选挂件和信纸，写下公开或私密的祝福。每封信最多可以写 30 万字。</p>
+        <p>确认树允许访客访问、已开启收信，再分享链接或海报。链接可以转发。朋友能选择挂件和信纸，写下公开或私密的祝福。</p>
         <h3>03　等一封来信</h3>
-        <p>默认在平安夜 20:00（北京时间）拆信，你也可以另选时间。到时点挂件就能读信。拿到链接的人都能读公开祝福。私密祝福经过端到端加密，只有持有树主密钥的人才能读。</p>
-        <button class="primary block" @click="anotherTree"><Sprout />种下我的树</button>
+        <p>种树时选好拆信时间，创建后就不能改。到时点挂件即可读信。能访问这棵树的人可以读公开祝福。私密祝福的正文和附件经过端到端加密，树主和已授权的阅读设备可解密。</p>
+        <button class="primary block" @click="anotherTree"><Sprout />{{ translate('plantTree') }}</button>
       </div>
       <Reader
         @seen="acknowledgeWish"
@@ -1834,7 +1844,7 @@ function onShareStatus(msg: string, isErr = false) {
         @download="exportLetter"
         @copy-body="copyLetter"
         @delete-wish="deleteWish"
-        @report-wish="reportWish"
+        @report-status="reportStatus" @report-wish="reportWish"
         @send-reply="sendReply"
       />
       <div v-if="error || toast" role="status" class="toast" :class="{ err: error }" @click="error = ''; toast = ''">{{ error || toast }}</div>

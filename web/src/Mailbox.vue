@@ -46,7 +46,7 @@ function reset(){filter.value='全部';query.value=''}
         <div><dt>累计可见字数</dt><dd>{{ tree.wishStats.exactLetters ? tree.wishStats.totalChars.toLocaleString() + ' 字' : '—' }}</dd></div>
         <div><dt>最长一封</dt><dd>{{ tree.wishStats.exactLetters ? tree.wishStats.longest.toLocaleString() + ' 字' : '—' }}</dd></div>
       </dl>
-      <p>仅你可见。按北京时间统计，字数只计入显示准确字数的 {{ tree.wishStats.exactLetters }} 封信。私密信的字数由寄信人的设备提供。</p>
+      <p>树主和已授权的阅读设备可查看。按北京时间统计，字数只计入显示准确字数的 {{ tree.wishStats.exactLetters }} 封信。私密信的字数由寄信人的设备提供。</p>
       <p>拆信状态随树同步，旧信再次打开后记为已拆封。已读和星标由本机单独记录。</p>
     </details>
     <div v-if="options" class="mark-settings">
@@ -90,7 +90,7 @@ function reset(){filter.value='全部';query.value=''}
         <div v-if="!list.length" class="inbox-empty"><MailOpen/><p>这里暂时没有信。</p><button class="link" @click="reset">查看全部祝福</button></div>
       </div>
       <footer>
-        <span>{{list.length}} 封 · {{marks.save?'已读和星标保存在本机':'已读和星标仅本次有效'}}</span>
+        <span>{{list.length}} 封 · {{marks.save?'已读和星标保存在本机':'已读和星标仅本次有效，可在设置中保留'}}</span>
         <button class="link" @click="options=!options">{{options?'收起':'设置'}}</button>
       </footer>
     </template>

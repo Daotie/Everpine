@@ -10,6 +10,12 @@ final class WishPreview
     // Same upper bounds and Unicode scalar counting as web/src/wishPreview.ts.
     private const BANDS = [50, 100, 300, 500, 1000, 3000, 10000, 30000, 100000, 300000];
 
+    /** Ignore a leading run of blanks/format marks for display only. Never rewrite a letter. */
+    public static function withoutBlankPrefix(string $text): string
+    {
+        return preg_replace('/\A[\s\p{Z}\p{Cf}\p{Cc}\p{Mn}\p{Me}\x{2800}\x{3164}\x{FFA0}]+/u', '', $text) ?? '';
+    }
+
     public static function count(string $text, string $format): int
     {
         $text = str_replace(["\r\n", "\r"], "\n", $text);

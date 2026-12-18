@@ -1,0 +1,36 @@
+import { test, expect } from '@playwright/test'
+
+for (const width of [360, 1280]) {
+  test('首页、导航与语言保留 ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.route('**/api/**', route => route.fulfill({ json: { now: Math.floor(Date.now()/1000), enabled: false } }))
+    await page.goto('/')
+    await page.getByTitle('场景动效').click()
+    await page.getByLabel('切换语言').selectOption('en')
+    await expect(page.getByRole('switch', { name: 'Data saver' })).toBeVisible()
+    await expect(page.getByText(/mainly in Simplified Chinese/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Plant a tree' })).toBeVisible()
+    await page.getByTitle('Explore').click()
+    await expect(page.getByRole('button', { name: /Privacy & security/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Time capsules/ })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Try a wish' })).toBeVisible()
+    const outOfBounds = await page.locator('.intro h1,.hero-actions button,.nav-card').evaluateAll(nodes =>
+      nodes.filter(node => node.getBoundingClientRect().left < -1 || node.getBoundingClientRect().right > window.innerWidth+1).map(node => node.innerText))
+    expect(outOfBounds).toEqual([])
+    await page.getByTitle('Scene effects').click()
+    await page.getByLabel('Change language').selectOption('zh-TW')
+    await expect(page.getByRole('button', { name: '種下我的樹' })).toBeVisible()
+    await page.getByLabel('切換語言').selectOption('zh-CN')
+    await page.keyboard.press('Escape')
+    await page.getByLabel('玩法说明').click()
+    await expect(page.getByText(/已授权的阅读设备可解密/)).toBeVisible()
+    await page.getByRole('button', { name: '关闭', exact: true }).click()
+    await page.getByTitle('冬枝空间').click()
+    await page.getByRole('button', { name: '隐私与安全' }).click()
+    await expect(page.getByText(/不署名只影响名字展示/)).toBeVisible()
+    await page.goto('/security')
+    await expect(page.getByText(/密文本身没有时间锁/)).toBeVisible()
+  })
+}

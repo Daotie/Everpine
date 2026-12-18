@@ -16,7 +16,8 @@ import GiftWrap from './GiftWrap.vue'
 import MediaAttach, { type StagedAttachment } from './MediaAttach.vue'
 import { groups, names, ornament } from './art'
 import { placement, pageOf, pageIds, pageSize } from './pages'
-import { type Tree, dateText } from './api'
+import { type Tree, dateText, serverNow } from './api'
+import { opening } from './dates'
 import { STATIONERY_THEMES, type StationeryId } from './stationery'
 import {
   WRAP_PRESETS, CONTAINER_LABELS, RIBBON_LABELS, ANIMATION_LABELS,
@@ -56,7 +57,7 @@ const group = ref(0)
 const pick = ref(0)
 const author = ref('')
 const text = ref('')
-const secret = ref(false)
+const secret = ref(true)
 const paper = ref<StationeryId>('classic-christmas')
 const encryptPaper = ref(true)
 const format = ref<'plain' | 'rich'>('plain')
@@ -66,10 +67,23 @@ const showDrafts = ref(false)
 const showWrapCustom = ref(false)
 const wrapPreset = ref<WrapId | null>(null)
 const wrapCustom = ref<WrapCustom>({})
-const revealMode = ref<'immediate' | 'anonymous' | 'on_open' | 'scheduled'>('immediate')
+const revealMode = ref<ComposeExtras['revealMode']>(p.demo ? 'immediate' : 'on_open')
 const revealDateLocal = ref('')
-const countMode = ref<CountMode>('exact')
+const countMode = ref<CountMode>('hidden')
 const showFace = ref(false)
+const signature = computed(() => revealMode.value === 'anonymous' ? '' : author.value.trim())
+const revealTime = computed(() => revealMode.value === 'scheduled' && signature.value ? opening('自定义', revealDateLocal.value) : null)
+const signatureHint = computed(() => {
+  if (!signature.value) return '不显示署名或头像。匿名只影响展示，站点仍会处理寄信记录。'
+  if (revealMode.value === 'scheduled') return '到指定时间，访客就能看到署名，即使正文仍未开放。'
+  if (revealMode.value === 'on_open' && p.tree.opensAt && p.tree.opensAt > serverNow()) return '到拆信时间，所有能看树的人都能看到署名，无需等树主拆信。'
+  return '所有能看树的人都能立即看到署名' + (showFace.value ? '和头像。' : '。')
+})
+watch([revealMode, signature], () => {
+  if (revealMode.value !== 'immediate' || !signature.value) showFace.value = false
+}, {flush:'sync'})
+const dateError = ref('')
+watch([revealTime, revealDateLocal], () => {dateError.value = ''})
 const displayedLength = computed(() => visibleLength(previewFields(text.value, format.value, countMode.value, true)))
 const stagedAttachments = ref<StagedAttachment[]>([])
 const draftId = ref('draft-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6))
@@ -114,6 +128,7 @@ function finishZoom(apply: boolean) {
   return true
 }
 
+const hasBody = computed(() => /[^\s\p{Z}\p{Cf}\p{Cc}\p{Mn}\p{Me}\u2800\u3164\uffa0]/u.test(text.value))
 const dirty = computed(() => !!(text.value.trim() || author.value.trim() || stagedAttachments.value.length))
 warnOnLeave(() => dirty.value)
 let transientDraft: string | undefined
@@ -226,10 +241,10 @@ async function loadDraft(d: WishDraft) {
   encryptPaper.value = d.encryptPaper ?? true
   wrapCustom.value = {...d.wrapCustom}
   wrapPreset.value = (d.wrap || null) as WrapId | null
-  secret.value = d.secret
-  revealMode.value = d.revealMode
+  secret.value = d.secret ?? true
+  revealMode.value = d.revealMode ?? 'on_open'
   revealDateLocal.value = d.revealDateLocal ?? ''
-  countMode.value = d.countMode ?? (d.secret ? 'hidden' : 'exact')
+  countMode.value = d.countMode ?? 'hidden'
   showFace.value = false
   showRichBar.value = d.format === 'rich'
   showDrafts.value = false
@@ -264,7 +279,7 @@ async function allowDiscard() {
   if (!dirty.value) return true
   if (!p.demo&&!p.expired && (!pendingSave || await persistDraft(false)!==false) && !stagedAttachments.value.length)
     return await confirmAction('离开草稿', '关闭后可在这棵树的草稿箱里继续写。现在离开吗？')
-  return await confirmAction('离开草稿', '关闭后未保存的文字和附件会丢失，仍要离开吗？')
+  return await confirmAction('离开草稿', '关闭后，草稿中未保存的文字和附件会丢失。仍要离开吗？')
 }
 function sent() {
   discarded=true
@@ -291,7 +306,7 @@ const length = computed(() => Array.from(text.value).length)
 const safetyIssue = computed(() => {
   const bodyCheck = checkContent(text.value)
   if (!bodyCheck.ok) return bodyCheck
-  const authorCheck = checkContent(author.value)
+  const authorCheck = checkContent(signature.value)
   if (!authorCheck.ok) return authorCheck
   return null
 })
@@ -331,28 +346,41 @@ const previewAttachments = computed(() =>
   stagedAttachments.value.map(a => ({ id: a.localId, kind: a.kind, url: a.previewUrl, label: a.label, encrypted: secret.value }))
 )
 
-function next() {
+async function next() {
   if (zooming.value || p.expired || p.busy) return
   if (step.value === 0) {
     step.value++
     return
   }
-  if (!text.value.trim() || safetyIssue.value) return
+  if (!hasBody.value || safetyIssue.value) return
+  const revealAt = revealTime.value
+  if (revealAt !== null && (!Number.isFinite(revealAt) || !serverNow() || revealAt <= serverNow() || revealAt >= 4102444800)) {
+    step.value = 1
+    dateError.value = '请选择 2100 年前的未来本地时间，或改成其他署名方式。'
+    await nextTick()
+    document.querySelector<HTMLInputElement>('.reveal-dt')?.focus()
+    return
+  }
   if (step.value === 1) {
     step.value++
     return
   }
-  let revealAt: number | null = null
-  if (revealMode.value === 'scheduled' && revealDateLocal.value) {
-    const ts = Math.floor(new Date(revealDateLocal.value).getTime() / 1000)
-    if (Number.isFinite(ts) && ts > 0) revealAt = ts
+  if (!p.demo && (!secret.value || signature.value)) {
+    const body = secret.value ? '拆信时间到后，树主和已授权的阅读设备可以解密正文和附件。' : '正文和附件不会端到端加密，拆信时间到后所有能看树的人都可阅读。'
+    if (!await confirmAction('确认寄出', body + signatureHint.value)) return
+    if (p.busy || p.expired || discarded) return
+    if (revealAt !== null && revealAt <= serverNow()) {
+      step.value = 1
+      dateError.value = '署名时间已过，请重新选择。'
+      return
+    }
   }
   const customClean = Object.keys(wrapCustom.value).length ? { ...wrapCustom.value } : null
   emit(
     'hang',
     slot.value,
     pick.value,
-    revealMode.value === 'anonymous' ? null : (author.value.trim() || null),
+    signature.value || null,
     text.value,
     secret.value,
     paper.value,
@@ -363,7 +391,7 @@ function next() {
       wrap: wrapPreset.value,
       wrapCustom: customClean,
       format: format.value,
-      revealMode: revealMode.value,
+      revealMode: signature.value ? revealMode.value : 'anonymous',
       revealAt,
       attachments: stagedAttachments.value,
     }
@@ -414,7 +442,7 @@ function next() {
     <form v-show="!zooming" class="paper" @submit.prevent="next">
       <header>
         <small>{{ demo ? '示例树 · 仅本次可见' : 'WINTER LETTER' }}　0{{ step + 1 }} / 03</small>
-        <h2>{{ ['选一个挂件', '写下你的祝福', '挑一张信纸并预览'][step] }}</h2>
+        <h2>{{ ['选一个挂件', '写下你的祝福', '预览祝福与包装'][step] }}</h2>
       </header>
       <div class="scroll ornament-picker" v-if="step === 0">
         <button type="button" class="link" v-if="savedDrafts.length" @click="loadDraft(savedDrafts[0])"><FileText/>继续写上次的草稿</button>
@@ -489,6 +517,7 @@ function next() {
 
         <MediaAttach v-if="showMedia" v-model:items="stagedAttachments" :secret="secret" />
 
+        <small v-if="text && !hasBody" role="status">请写下祝福，至少输入一个可见字符。</small>
         <div v-if="safetyIssue" class="filter-alert" role="alert">
           <strong>请检查{{ safetyIssue.label }}</strong>
           {{ safetyIssue.message }}
@@ -496,7 +525,7 @@ function next() {
           <small v-else>原文还在信纸上，你可以继续编辑。</small>
         </div>
 
-        <label>发布昵称 <span>选填 · 可延迟揭晓</span><input v-model="author" maxlength="24" autocomplete="off" placeholder="留空匿名发布" :disabled="revealMode === 'anonymous'"></label>
+        <label>发布昵称 <span>选填 · 私密信也可显示署名</span><input v-model="author" maxlength="24" autocomplete="off" placeholder="留空匿名发布" :disabled="revealMode === 'anonymous'"></label>
         <button v-if="persona.name && !author && revealMode!=='anonymous'" class="link" type="button" @click="author=persona.name">填入本机昵称</button>
 
         <div v-if="!demo" class="reveal-row">
@@ -504,29 +533,31 @@ function next() {
             <select v-model="revealMode">
               <option value="immediate">立即显示署名</option>
               <option value="anonymous">始终匿名</option>
-              <option value="on_open">拆封时揭晓署名</option>
+              <option value="on_open">到拆信时间显示署名</option>
               <option value="scheduled">指定时间揭晓</option>
             </select>
           </label>
-          <input v-if="revealMode === 'scheduled'" type="datetime-local" v-model="revealDateLocal" aria-label="署名揭晓时间" class="reveal-dt" required>
+          <input v-if="revealMode === 'scheduled' && signature" type="datetime-local" v-model="revealDateLocal" aria-label="署名揭晓时间" class="reveal-dt" max="2099-12-31T23:59" required>
         </div>
+        <p v-if="dateError" role="alert" class="filter-alert">{{dateError}}</p>
+        <p v-if="!demo" class="hint">{{signatureHint}}</p>
 
         <label v-if="!demo && author.trim() && revealMode === 'immediate'" class="check">
           <input type="checkbox" v-model="showFace"><span>随署名公开我的「{{ faces[persona.face] }}」头像</span>
         </label>
-        <p v-if="!demo && author.trim() && (revealMode === 'on_open' || revealMode === 'scheduled')" class="hint">昵称会单独保存在服务器上，到揭晓时间才会在树上显示。</p>
+        <p v-if="!demo && signature" class="hint">署名会单独保存在服务器上，不随正文加密。</p>
         <div class="options" role="group" aria-label="祝福可见范围">
           <button type="button" :aria-pressed="!secret" @click="secret = false"><Globe2 />公开祝福</button>
-          <button type="button" :aria-pressed="secret" @click="secret = true"><LockKeyhole />仅树主可读</button>
+          <button type="button" :aria-pressed="secret" @click="secret = true"><LockKeyhole />私密祝福</button>
         </div>
         <p class="hint">
           {{ demo
             ? (secret
-              ? '这封信只在当前页面预览。寄给朋友时，私密祝福会加密，只有树主能拆开。'
+              ? '这封信只在当前页面预览。寄给朋友时，私密祝福会加密，树主和已授权的阅读设备可以拆开。'
               : '这封信只在当前页面预览。寄给朋友后，拿到链接的人都能在拆信时间读到公开祝福。')
             : secret
-              ? '正文和附件会在你的设备上端到端加密。到了拆信时间，只有持有树主密钥的人才能拆开。'
-              : '到了拆信时间，拿到分享链接的人都能读到正文。想写悄悄话，可以选「仅树主可读」。' }}
+              ? '正文和附件在本机端到端加密。服务器按拆信时间提供密文，树主和已授权的阅读设备用密钥解密。挂件和包装仍对访客可见。'
+              : '正文和附件不做端到端加密。拆信时间到后，所有能看树的人都能阅读。' }}
         </p>
         <div v-if="!demo" class="preview-choice">
           <label>拆信前的字数预览
@@ -545,6 +576,8 @@ function next() {
         </label>
       </div>
       <div v-else class="scroll">
+        <details class="change-paper">
+          <summary>更换信纸 · {{ currentPaper.name }}</summary>
         <div class="stationery-picker" role="group" aria-label="选择祝福信纸主题">
           <button
             v-for="theme in STATIONERY_THEMES"
@@ -561,6 +594,8 @@ function next() {
             </span>
           </button>
         </div>
+
+        </details>
 
         <div class="wrap-section">
           <div class="wrap-head">
@@ -608,19 +643,19 @@ function next() {
           <GiftWrap v-if="wrapPreset" :wrap-id="wrapPreset" :custom="wrapCustom" compact />
         </div>
 
-        <p v-if="!demo" class="hint">{{ secret ? '仅树主可见' : '公开预览' }} · {{ displayedLength }}{{ secret && countMode !== 'hidden' ? ' · 寄出即同意单独保存这项信息' : '' }}</p>
+        <p v-if="!demo" class="hint">{{ secret ? '树主和已授权的阅读设备可读' : '拆信时间到后正文公开' }} · {{ displayedLength }}。{{signatureHint}}<template v-if="revealTime"> {{dateText(revealTime)}}</template></p>
         <h3 class="letter-to">致 {{ tree.nickname || '匿名朋友' }}</h3>
-        <LetterPaper :ornament-id="pick" :paper="paper" :author="author.trim() || '匿名朋友'" :body="text" :format="format" :attachments="previewAttachments" preview />
+        <LetterPaper :ornament-id="pick" :paper="paper" :author="signature || '匿名朋友'" :body="text" :format="format" :attachments="previewAttachments" preview />
         <p class="hint">
           {{ demo
             ? '体验留言，仅本次可见'
-            : (secret ? '仅树主可读（端到端加密' + (encryptPaper ? ' · 含信纸' : '') + '）' : '公开祝福') + ' · ' + dateText(tree.opensAt) }}
+            : (secret ? '私密祝福（端到端加密' + (encryptPaper ? ' · 含信纸' : '') + '）' : '公开祝福') + ' · ' + dateText(tree.opensAt) }}
           · {{ names[pick] }}
         </p>
       </div>
       <footer class="actions">
         <button v-if="step" class="minor" type="button" :disabled="busy" @click="step--"><ArrowLeft />上一步</button>
-        <button class="primary" :disabled="busy || (step > 0 && (!text.trim() || !!safetyIssue)) || slot === undefined">
+        <button class="primary" :disabled="busy || (step > 0 && (!hasBody || !!safetyIssue)) || slot === undefined">
           {{ busy ? '正在挂上…' : ['写祝福', '预览祝福', demo ? '试挂到示例树' : '确认挂上'][step] }}
           <component :is="step === 2 ? Send : ArrowRight" />
         </button>
@@ -638,6 +673,7 @@ function next() {
 @keyframes swatch-turn{from{transform:perspective(120px) rotateY(-46deg);opacity:.2}}
 @media(prefers-reduced-motion:reduce){.paper-choice svg{animation:none}}
 .preview-choice{padding-block:3px 8px}
+.change-paper summary{cursor:pointer;padding:12px 0;font-weight:600;color:#285850}
 .preview-choice label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .preview-choice select{width:auto;max-width:100%;margin:0;padding:7px 14px;border:1px solid var(--line);border-radius:999px;color:inherit;background:rgba(255,255,255,.55)}
 .preview-choice .hint{margin:.35em 0;line-height:1.55}

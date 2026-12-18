@@ -11,8 +11,9 @@ const props=defineProps<{tree:Tree,link:string,page:number,scale:number,local:bo
 defineEmits<{back:[]}>()
 const mode=ref<Template>('harbor')
 const title=ref('')
-const useName=ref(true)
-const useOrnaments=ref(true)
+const useName=ref(false)
+const useOrnaments=ref(false)
+const includedName=computed(()=>useName.value ? props.tree.nickname : null)
 const {status:draftStatus}=useAutoDraft('poster:'+props.tree.id,()=>({
   mode:mode.value,title:title.value,name:useName.value,ornaments:useOrnaments.value
 }),d=>{
@@ -54,7 +55,7 @@ async function render(revision:number) {
     const url=await draw(options.value)
     if(revision!==version)return
     poster.value=url
-    try{posterFile.value=dataUrlToPngFile(url,posterFilename(props.tree.nickname,theme.value.name))}catch{posterFile.value=null}
+    try{posterFile.value=dataUrlToPngFile(url,posterFilename(includedName.value,theme.value.name))}catch{posterFile.value=null}
     if(!thumbsStarted) {
       thumbsStarted=true
       void buildThumbnails(draw,session)
@@ -108,7 +109,7 @@ function download() {
     return
   }
   const a = document.createElement('a')
-  a.download = posterFilename(props.tree.nickname, theme.value.name)
+  a.download = posterFilename(includedName.value, theme.value.name)
   a.href = poster.value
   a.click()
   saveTip.value = '如果手机浏览器未自动下载，可直接长按上方海报保存'
@@ -117,7 +118,7 @@ function download() {
 async function nativeShare() {
   if (!posterFile.value || busy.value) return
   const res = await sharePosterNative(posterFile.value, {
-    title: (props.tree.nickname || '匿名朋友') + '的冬枝邀请海报',
+    title: includedName.value ? includedName.value + '的冬枝邀请海报' : '冬枝邀请海报',
     text: defaultInviteCopy(props.tree, props.link),
     url: props.link,
     allowCombo: caps.canShareCombo,
@@ -165,7 +166,7 @@ async function nativeShare() {
           <label><input type="checkbox" v-model="useName">树主昵称</label>
           <label><input type="checkbox" v-model="useOrnaments">当前页挂件和总数</label>
         </div>
-        <p>只调整图片。扫码后仍可看到树上的公开信息。</p>
+        <p>隐藏昵称或挂件只影响海报。扫码后，访客仍可看到树上允许展示的信息。</p>
         <p v-if="local" class="studio-local">本地预览 · 二维码仅在本机可用。</p>
       </div>
       <footer>

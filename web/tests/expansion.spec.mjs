@@ -45,7 +45,7 @@ test('1. Gift wrap, rich text XSS safety, drafts, handwriting & E2EE attachment,
   await createTreeUi(page, 'EP测试扩展树', true)
 
   // Open Composer on owned tree
-  await page.getByRole('button', { name: '挂祝福' }).click()
+  await page.getByRole('button', { name: '挂个祝福' }).click()
   await page.getByRole('button', { name: '写祝福' }).click()
 
   // Toggle Rich toolbar, Media drawer, Drafts
@@ -77,7 +77,7 @@ test('1. Gift wrap, rich text XSS safety, drafts, handwriting & E2EE attachment,
   await expect(page.locator('.staged-chip')).toHaveCount(1)
 
   // Switch to E2EE private mode so handwriting is encrypted client-side before upload!
-  await page.getByRole('button', { name: '仅树主可读' }).click()
+  await page.getByRole('button', { name: '私密祝福' }).click()
   await page.getByRole('button', { name: '预览祝福' }).click()
 
   // Pick a gift wrap preset
@@ -179,10 +179,62 @@ test('3. Everpine Village (/village), Memories (/memories), Privacy (/privacy), 
   expect(bodyText).not.toContain('EverpineLocal')
 
   await page.getByRole('link',{name:'反馈',exact:true}).click()
+  await expect(page.getByLabel('反馈类别')).toHaveValue('')
+  await expect(page.getByLabel('附带屏幕尺寸与平台类型')).not.toBeChecked()
+  await page.getByLabel('反馈类别').selectOption('defaults')
   await page.getByLabel('简要标题').fill('EP测试反馈条目')
   await page.getByLabel("详细说明").fill('验证公开反馈接口正常工作，不含任何私密祝福数据。')
+  const screenshot = await page.locator('h1').first().screenshot()
+  const file = page.locator('.fb-form input[type=file]')
+  await file.setInputFiles({name:'title.png', mimeType:'image/png', buffer:screenshot})
+  await expect(page.getByAltText('将提交的截图')).toBeVisible()
+  await page.getByRole('button', {name:'移除截图'}).click()
+  await expect(page.getByAltText('将提交的截图')).toHaveCount(0)
+  await file.setInputFiles({name:'title.png', mimeType:'image/png', buffer:screenshot})
+  const request = page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/feedback'))
   await page.getByRole('button', { name: '提交反馈' }).click()
+  const payload = (await request).postDataJSON()
+  expect(payload.screenshot).toMatch(/^data:image\/jpeg;base64,/)
+  expect(payload.deviceInfo).toBeNull()
   await expect(page.getByText('反馈已提交，谢谢你。')).toBeVisible({ timeout: 8000 })
+})
+
+test('截图由用户选择，反馈分类和诊断授权独立，提交后不保留截图', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/status#feedback')
+  const category = page.getByLabel('反馈类别')
+  const submit = page.getByRole('button',{name:'提交反馈',exact:true})
+  const device = page.getByLabel('附带屏幕尺寸与平台类型')
+  await expect(category).toHaveValue('')
+  await expect(device).not.toBeChecked()
+  await page.getByLabel('简要标题').fill('EP测试默认选项')
+  await page.getByLabel('详细说明').fill('希望显示当前分享范围')
+  await expect(submit).toBeDisabled()
+  await category.selectOption('defaults')
+  const buffer = Buffer.from(await page.evaluate(()=>{
+    const canvas = document.createElement('canvas')
+    canvas.width=80
+    canvas.height=100
+    canvas.getContext('2d').fillRect(5,5,50,50)
+    return canvas.toDataURL().split(',')[1]
+  }),'base64')
+  const image = page.getByAltText('将提交的截图')
+  const upload = () => page.locator('input[type="file"]').setInputFiles({name:'demo.png',mimeType:'image/png',buffer})
+  await upload()
+  await expect(image).toBeVisible()
+  await page.getByRole('button',{name:'移除截图'}).click()
+  await expect(image).toHaveCount(0)
+  await upload()
+  await expect(image).toBeVisible()
+  const posted=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/feedback'))
+  await submit.click()
+  const payload=(await posted).postDataJSON()
+  expect(payload.screenshot.startsWith('data:image/jpeg;base64,')).toBe(true)
+  expect(payload.deviceInfo).toBeNull()
+  expect(payload.category).toBe('defaults')
+  await expect(page.getByText('反馈已提交，谢谢你。')).toBeVisible()
+  await expect(image).toHaveCount(0)
+  await expect(category).toHaveValue('')
 })
 
 test('4. PWA manifest, Service Worker safe caching, Multi-language & Weak-network toggles', async ({ page }) => {
@@ -201,7 +253,8 @@ test('4. PWA manifest, Service Worker safe caching, Multi-language & Weak-networ
   await page.getByTitle('场景动效').click()
   await page.getByLabel('切换语言').selectOption('en')
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en')
-  await page.getByLabel('切换语言').selectOption('zh-CN')
+  await expect(page.getByRole('button', { name: 'Plant a tree' })).toBeVisible()
+  await page.getByLabel('Change language').selectOption('zh-CN')
 
   const weakBtn = page.getByRole('switch', { name: '弱网省流模式' })
   await weakBtn.click()

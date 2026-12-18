@@ -78,9 +78,8 @@ function assertPublicShareSafe(text: string, url?: string) {
 }
 
 export function defaultInviteCopy(tree: Pick<Tree, 'nickname' | 'greeting' | 'accepting'>, shareUrl: string): string {
-  const host = tree.nickname ? `「${tree.nickname}」` : '我'
-  const line = tree.greeting?.trim() || (tree.accepting ? '想收到你的一封冬日来信。' : '来看看这棵冬枝吧。')
-  return `🎄 来看看${host}种下的冬枝 Everpine！\n${line}\n打开链接挂上你的冬日祝福：${shareUrl}`
+  const line = tree.accepting ? '欢迎来我的树上挂一封冬日来信。' : '目前暂停收信，欢迎来看看我的树。'
+  return `🎄 Everpine · 冬枝\n${line}\n${shareUrl}`
 }
 
 function classifyShareError(err: unknown): ShareOutcome {

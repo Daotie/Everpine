@@ -176,7 +176,7 @@ async function feedback({page,visit,click,check}) {
 
 async function persona({page,click,tool,see,visit,shot,check}) {
   await visit()
-  await tool('查询密钥')
+  await tool('我的树与密钥')
   await page.locator('.persona summary').click()
   await click('月亮头像')
   await page.getByPlaceholder('选填，默认匿名').fill(nickname)
@@ -197,7 +197,7 @@ async function persona({page,click,tool,see,visit,shot,check}) {
     check(button+' starts anonymous and accepts explicit fill')
   }
   await visit()
-  await tool('查询密钥')
+  await tool('我的树与密钥')
   await page.locator('.persona summary').click()
   await click('清除资料')
   assert.equal(await page.evaluate(()=>localStorage.getItem('everpine.persona.v1')),null)

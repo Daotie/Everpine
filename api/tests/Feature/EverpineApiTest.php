@@ -55,10 +55,17 @@ class EverpineApiTest extends TestCase
         return [$tree, $token];
     }
 
-    public function test_tree_visibility_defaults_to_public_and_enforces_private_access(): void
+    public function test_tree_visibility_defaults_to_unlisted_and_preserves_explicit_choices(): void
     {
         [$tree, $token] = $this->createTree();
-        $this->assertSame('public', $tree['visibility']);
+        $this->assertSame('unlisted', $tree['visibility']);
+        $this->getJson('/api/t/' . $tree['share'])->assertOk()->assertJsonPath('visibility', 'unlisted');
+        $this->withToken($token)->patchJson('/api/mine/' . $tree['id'], [
+            'style' => 0, 'scene' => 0, 'lights' => 0, 'visibility' => 'public',
+        ])->assertOk()->assertJsonPath('visibility', 'public');
+        $this->patchJson('/api/mine/' . $tree['id'], [
+            'style' => 1, 'scene' => 0, 'lights' => 0,
+        ])->assertOk()->assertJsonPath('visibility', 'public');
 
         // Public tree is accessible via share link and includes noindex header.
         $this->getJson('/api/t/' . $tree['share'])

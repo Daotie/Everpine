@@ -99,6 +99,7 @@ Route::controller(WinterController::class)->middleware('throttle:180,1')->group(
         Route::post('wishes', 'hangAsOwner')->middleware('throttle:36,1,hang');
         Route::patch('wishes/{id}', 'moderate');
         Route::delete('wishes/{id}', 'destroyWish');
+        Route::get('wishes/{id}/report', 'reportStatus')->middleware('throttle:60,1,report-status');
         Route::post('wishes/{id}/report', 'reportWish')->middleware('throttle:12,1,report');
         Route::post('wishes/{id}/reply', 'replyWish')->middleware('throttle:24,1,reply');
         Route::get('wishes/{id}', 'open');
@@ -131,7 +132,8 @@ Route::prefix('ops')->group(function () {
             Route::delete('trees/{id}', 'deleteTree')->middleware('ops.auth:superadmin');
             Route::get('wishes', 'wishes');
             Route::delete('wishes/{id}', 'deleteWish')->middleware('ops.auth:admin');
-            Route::get('reports', 'reports');
+            Route::get('reports', 'reports')->middleware('ops.auth:admin');
+            Route::patch('reports/{id}', 'updateReport')->middleware('ops.auth:admin');
             Route::delete('reports/{id}', 'deleteReport')->middleware('ops.auth:admin');
             Route::get('collective', 'collectiveOverview');
             Route::post('collective/{id}/remove', 'removeFromCollective')->middleware('ops.auth:admin');
@@ -146,6 +148,8 @@ Route::prefix('ops')->group(function () {
             Route::get('capacity', 'capacityForecast');
             Route::get('version', 'versionInfo');
             Route::get('migration-readiness', 'migrationReadiness');
+            Route::patch('feedback/{id}', 'updateFeedback')->middleware('ops.auth:admin');
+            Route::get('feedback/{id}/image', 'feedbackImage')->middleware('ops.auth:admin');
             Route::get('feedback', 'feedbackList')->middleware('ops.auth:admin');
             Route::post('incidents', 'createIncident')->middleware('ops.auth:admin');
             Route::post('incidents/{id}/resolve', 'resolveIncident')->middleware('ops.auth:admin');

@@ -32,7 +32,7 @@ final class VillageLayout
         $exterior = array_fill_keys(self::OUTSIDE, $tone) + ['houseType'=>$style];
         $interior = ['paper'=>$tone, 'floor'=>$tone, 'items'=>self::starter($style)];
         DB::table('village_homes')->insert([
-            'member_id'=>$memberId, 'version'=>0, 'privacy'=>'public',
+            'member_id'=>$memberId, 'version'=>0, 'privacy'=>'members',
             'exterior'=>json_encode($exterior, JSON_THROW_ON_ERROR),
             'interior'=>json_encode($interior, JSON_THROW_ON_ERROR),
             'updated_at'=>now()->utc(),

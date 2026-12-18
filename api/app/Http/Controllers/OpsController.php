@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\CollectiveService;
 use App\Services\ReleaseClock;
+use App\Services\WishPreview;
 use App\Services\SiteSettingsService;
 use App\Services\SystemMetricsService;
 use Illuminate\Http\Request;
@@ -71,7 +72,7 @@ class OpsController extends Controller
             })
             ->count();
 
-        $openReports = DB::table('wish_reports')->count();
+        $openReports = DB::table('wish_reports')->where('status','!=','resolved')->count();
         $activeTrees24h = DB::table('trees')->where('updated_at', '>=', $now->copy()->subDay())->count();
 
         // Real 14-day daily new tree & wish growth
@@ -278,8 +279,17 @@ class OpsController extends Controller
                 'wishes.private', 'wishes.content', 'wishes.created_at', 'trees.opens_at',
             ]);
 
+        // Only group public attachments. Never join media files, paths or private metadata.
+        $attachments = [];
+        $publicIds = $rows->where('private', false)->pluck('id');
+        if ($publicIds->isNotEmpty()) {
+            $counts = DB::table('wish_attachments')->whereIn('wish_id', $publicIds)
+                ->where('encrypted', false)->groupBy('wish_id', 'kind')
+                ->select('wish_id', 'kind')->selectRaw('COUNT(*) AS total')->get();
+            foreach ($counts as $a) $attachments[$a->wish_id][$a->kind] = (int) $a->total;
+        }
         return [
-            'wishes' => $rows->map(static function (object $w) {
+            'wishes' => $rows->map(static function (object $w) use ($attachments) {
                 $isPrivate = (bool) $w->private;
                 $deadline = ReleaseClock::deadline($w->opens_at);
                 $sealed = $deadline !== null && ReleaseClock::now() < $deadline;
@@ -294,7 +304,11 @@ class OpsController extends Controller
                     'private' => $isPrivate,
                     // Strictly NULL for E2EE wishes — admins can NEVER read private wish plaintext.
                     'sealed' => $sealed,
-                    'contentPreview' => $isPrivate || $sealed ? null : mb_substr((string) $w->content, 0, 240),
+                    'opensAt' => $deadline,
+                    ...($isPrivate ? [] : ['attachmentKinds' => (object) ($attachments[$w->id] ?? [])]),
+                    'contentPreview' => $isPrivate || $sealed ? null : mb_substr(
+                        WishPreview::withoutBlankPrefix((string) $w->content), 0, 240
+                    ),
                     'createdAt' => Carbon::parse($w->created_at, 'UTC')->timestamp,
                 ];
             })->all(),
@@ -316,6 +330,7 @@ class OpsController extends Controller
         $rows = DB::table('wish_reports')
             ->leftJoin('trees', 'trees.id', '=', 'wish_reports.tree_id')
             ->select('wish_reports.*', 'trees.opens_at')
+            ->orderByRaw("CASE WHEN wish_reports.status = 'resolved' THEN 1 ELSE 0 END")
             ->orderByDesc('wish_reports.created_at')
             ->limit(100)
             ->get()->map(static function (object $row) {
@@ -327,11 +342,43 @@ class OpsController extends Controller
         return ['reports' => $rows];
     }
 
+    public function updateReport(Request $r, string $id): array
+    {
+        return $this->setReviewStatus($r, 'wish_reports', $id);
+    }
+
+    public function updateFeedback(Request $r, string $id): array
+    {
+        return $this->setReviewStatus($r, 'feedback_reports', $id);
+    }
+
+    private function setReviewStatus(Request $r, string $table, string $id): array
+    {
+        $data = $r->validate(['status' => 'required|string|in:open,reviewing,resolved']);
+        return DB::transaction(function () use ($r, $table, $id, $data) {
+            $entry = DB::table($table)->where('id', $id);
+            $row = (clone $entry)->lockForUpdate()->first(['status']);
+            abort_unless($row, 404);
+            if ($row->status !== $data['status']) {
+                $entry->update($data);
+                $this->audit($r, 'review.updated', $table, $id, $data);
+            }
+            return $data;
+        });
+    }
+
+    public function feedbackImage(string $id): array
+    {
+        $image = DB::table('feedback_reports')->where('id',$id)->value('screenshot');
+        abort_unless($image, 404);
+        return ['image' => 'data:image/jpeg;base64,'.$image];
+    }
+
     public function deleteReport(Request $r, string $id): array
     {
         $deleted = DB::table('wish_reports')->where('id', $id)->delete();
         abort_unless($deleted > 0, 404);
-        $this->audit($r, 'report.resolved', 'wish_report', $id);
+        $this->audit($r, 'report.deleted', 'wish_report', $id);
         return ['ok' => true];
     }
 
@@ -654,7 +701,11 @@ class OpsController extends Controller
     public function feedbackList(): array
     {
         return [
-            'feedback' => DB::table('feedback_reports')->orderByDesc('created_at')->limit(100)->get(),
+            'feedback' => DB::table('feedback_reports')
+                ->select('id', 'category', 'title', 'description', 'status', 'device_info', 'contact', 'created_at')
+                ->selectRaw('screenshot IS NOT NULL AS has_image')
+                ->orderByRaw("CASE WHEN status = 'resolved' THEN 1 ELSE 0 END")
+                ->orderByDesc('created_at')->limit(100)->get(),
             'incidents' => DB::table('ops_incidents')->orderByDesc('created_at')->limit(30)->get(),
         ];
     }

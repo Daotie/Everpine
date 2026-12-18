@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { respondToConfirmation } from './confirm-action.mjs'
 import { execFileSync } from 'node:child_process'
 import { treeArt } from '../src/tree.ts'
 
@@ -63,7 +64,7 @@ test('原生系统分享（Web Share API 链接/海报 PNG File/取消处理/二
   await click(page, '邀请朋友')
 
   // Native share buttons appear when runtime capability is present
-  await expect(button(page, '系统分享（推荐）')).toBeVisible()
+  await expect(button(page, '系统分享')).toBeVisible()
   await expect(button(page, '系统分享高清海报')).toBeVisible({ timeout: 25000 })
 
   // Trigger poster File share
@@ -71,7 +72,8 @@ test('原生系统分享（Web Share API 链接/海报 PNG File/取消处理/二
   const calls = await page.evaluate(() => window.__sharedCalls)
   expect(calls.length).toBe(1)
   expect(calls[0].files.length).toBe(1)
-  expect(calls[0].files[0].name).toBe('Everpine-冬枝-EP测试分享主.png')
+  expect(calls[0].files[0].name).toBe('Everpine-冬枝.png')
+  expect(JSON.stringify(calls)).not.toContain('EP测试分享主')
   expect(calls[0].files[0].type).toBe('image/png')
   expect(calls[0].files[0].size).toBeGreaterThan(20000)
 
@@ -83,12 +85,29 @@ test('原生系统分享（Web Share API 链接/海报 PNG File/取消处理/二
 
   // User cancelling share (AbortError) MUST NOT show an error toast
   await page.evaluate(() => { window.__nextShareMode = 'abort' })
-  await click(page, '系统分享（推荐）')
+  await click(page, '系统分享')
   await expect(page.locator('.toast.err')).toHaveCount(0)
 
   // Inline QR code drawer works
   await click(page, '查看分享二维码')
   await expect(page.locator('.qr-drawer img')).toBeVisible()
+  await click(page,'暂停收信')
+  await expect(page.locator('.share-sheet textarea')).toHaveValue(/暂停收信/)
+  await page.locator('.share-sheet textarea').fill('保留我的邀请文案')
+  await click(page,'恢复收信')
+  await expect(button(page,'暂停收信')).toBeVisible()
+  await expect(page.locator('.share-sheet textarea')).toHaveValue('保留我的邀请文案')
+  await page.evaluate(() => { window.__nextShareMode = 'ok' })
+  await click(page,'生成海报')
+  const checkbox=page.getByRole('checkbox',{name:'树主昵称'})
+  await expect(checkbox).not.toBeChecked()
+  await expect(page.getByRole('checkbox',{name:'当前页挂件和总数'})).not.toBeChecked()
+  await checkbox.check()
+  await click(page,'系统分享')
+  expect((await page.evaluate(()=>window.__sharedCalls.at(-1))).files[0].name).toContain('EP测试分享主')
+  await checkbox.uncheck()
+  await click(page,'系统分享')
+  expect(JSON.stringify(await page.evaluate(()=>window.__sharedCalls.at(-1)))).not.toContain('EP测试分享主')
 })
 
 test('共生之树（/collective）：真实树加入、缩放拖动点击预览、退出后同步移除', async ({ page }) => {
@@ -100,9 +119,12 @@ test('共生之树（/collective）：真实树加入、缩放拖动点击预览
   await click(page, '随时可拆')
   const optIn = page.getByRole("checkbox", { name: "参与 Everpine 共生之树" })
   await expect(optIn).not.toBeChecked()
+  await expect(optIn).toBeDisabled()
+  await page.getByRole('button', {name:/公开圣诞树/}).click()
   await optIn.check()
   await expect(page.getByText('参与 Everpine 共生之树')).toBeVisible()
   await page.locator('dialog .primary').click()
+  await respondToConfirmation(page)
   const key = await page.getByLabel('树主密钥', { exact: true }).inputValue()
   const [, id, token] = key.split('.')
   fixtures.push([id, token])
@@ -156,7 +178,28 @@ test('独立站主管理中心（/ops-console）：普通页面零入口、独�
   await expect(page.locator('.ops-shell')).not.toHaveClass(/dark/)
   await page.getByRole('button', { name: /深色模式/ }).click()
   await expect(page.locator('.ops-shell.dark')).toBeVisible()
+  // Send two real public letters. A future letter must not reach the moderation preview.
+  for (const sealed of [false, true]) {
+    const {generate} = await import('../src/keys.ts')
+    const {token, ownerHash, publicKey} = await generate()
+    const nickname = sealed ? 'EP测试摘要定时' : 'EP测试摘要随时'
+    const res = await page.request.post('/api/trees', {data: {
+      style:0, lights:0, scene:0, nickname, ownerHash, publicKey,
+      opensAt:sealed ? Math.floor(Date.now()/1000)+86400 : null,
+    }})
+    expect(res.ok()).toBe(true)
+    const tree = await res.json()
+    fixtures.push([tree.id,token])
+    const sent = await page.request.post('/api/t/'+tree.share+'/wishes', {
+      data:{private:false, ornament:1, content:sealed ? '尚未开放的文字' : '已到时的文字'},
+    })
+    expect(sent.ok()).toBe(true)
+  }
+  const wishesResponse = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/ops/wishes')
   await page.getByRole('button', { name: '公开祝福与举报' }).click()
+  expect(await (await wishesResponse).text()).not.toContain('尚未开放的文字')
+  await expect(page.getByRole('row').filter({hasText:'EP测试摘要定时'})).toContainText('未到拆信时间')
+  await expect(page.getByRole('row').filter({hasText:'EP测试摘要随时'})).toContainText('已到时的文字')
   await expect(page.getByText(/管理员仅可审查公开祝福/)).toBeVisible()
 
   // Verify the live response of every read-only operations section.

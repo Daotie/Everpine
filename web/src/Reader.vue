@@ -51,6 +51,7 @@ const emit = defineEmits<{
   download: []
   copyBody: []
   deleteWish: [wish: Wish]
+  reportStatus:[id:string,done:(status:string)=>void]
   reportWish: [payload: { wish: Wish; category: string; note: string; includePlaintext: boolean; done:()=>void }]
   sendReply: [payload: { wish: Wish; content: string; paper: StationeryId; encrypted: boolean; done:()=>void }]
 }>()
@@ -58,7 +59,17 @@ const emit = defineEmits<{
 const large = ref(false)
 const dim = ref(false)
 const reporting = ref(false)
-const reportCategory = ref('spam')
+const reportCategory = ref('')
+const reportState=ref('')
+const reviewLabels:Record<string,string>={open:'待处理',reviewing:'处理中',resolved:'已处理'}
+const emitStatus = () => {
+  const id=props.wish.id
+  emit('reportStatus',id,status=>{if(props.wish.id===id)reportState.value=status})
+}
+watch(reporting,open=>{
+  reportIncludePlaintext.value=false
+  if(open && !props.demo && props.owner && !props.tree.deviceAccess)emitStatus()
+})
 const reportNote = ref('')
 const reportIncludePlaintext = ref(false)
 const unwrapping = ref(false)
@@ -78,7 +89,7 @@ const replyDraft = useAutoDraft(()=>draftId.value?'reply:'+draftId.value:'',
 const reportDraft = useAutoDraft(()=>draftId.value?'report:'+draftId.value:'',
   ()=>({body:reportNote.value,category:reportCategory.value}),
   d=>{reportNote.value=d.body; reportCategory.value=d.category},
-  {empty:d=>!d.body&&d.category==='spam'})
+  {empty:d=>!d.body&&!d.category})
 const reportHint = reportDraft.status, replyHint = replyDraft.status
 
 let timer: number | undefined
@@ -91,7 +102,8 @@ onBeforeUnmount(stopUnwrap)
 watch(() => props.wish.id, () => {
   stopUnwrap()
   reporting.value = false
-  reportCategory.value = 'spam'
+  reportCategory.value = ''
+  reportState.value=''
   reportNote.value = ''
   reportIncludePlaintext.value = false
   replying.value = false
@@ -118,6 +130,8 @@ onMounted(() => {
 })
 
 const reportCategories = [
+  { id:'abusive',label:'侮辱或不友好的内容' },
+  { id:'privacy',label:'泄露个人信息' },
   { id: 'spam', label: '垃圾广告或刷屏' },
   { id: 'harassment', label: '骚扰或恶意攻击' },
   { id: 'external_link', label: '外部网址或钓鱼链接' },
@@ -159,7 +173,7 @@ function submitReport() {
     done:()=>{
       if (key!==draftId.value) { void eraseDraft('report:'+key).catch(()=>{}); return }
       if (reportNote.value!==note) return
-      reportNote.value=''; reportCategory.value='spam'; reportIncludePlaintext.value=false
+      reportNote.value=''; reportCategory.value=''; reportIncludePlaintext.value=false
       reporting.value=false
       void reportDraft.clear()
     },
@@ -239,7 +253,7 @@ function submitReply() {
         <h4>已寄出的感谢回信</h4>
         <article v-for="rep in replies" :key="rep.id" class="reply-card">
           <p>{{ rep.content }}</p>
-          <small>{{ rep.private ? '端到端加密回信 · 仅原发送者可解密' : '感谢回信' }} · {{ new Date(rep.createdAt * 1000).toLocaleString('zh-CN', { hour12: false }) }}</small>
+          <small>{{ rep.private ? '端到端加密回信 · 需回信密钥解密' : '感谢回信' }} · {{ new Date(rep.createdAt * 1000).toLocaleString('zh-CN', { hour12: false }) }}</small>
         </article>
       </div>
 
@@ -259,7 +273,7 @@ function submitReply() {
         </label>
         <label v-if="hasReplyKey" class="check">
           <input type="checkbox" v-model="replyEncrypted">
-          <span>加密回信，只有原寄信人能拆开</span>
+          <span>加密回信，寄信人需要保存的回信密钥才能阅读</span>
         </label>
         <label v-else class="check"><input type="checkbox" v-model="plainConsent" required>
           <span>这封信没有回信公钥，我同意以明文发送并保存回信。</span>
@@ -274,9 +288,11 @@ function submitReply() {
 
       <form v-if="owner && !demo && reporting" class="report-box" @submit.prevent="submitReport">
         <div class="field-title">举报这封祝福</div>
+        <p v-if="reportState" role="status">{{reviewLabels[reportState]?'上次举报 · '+reviewLabels[reportState]:'暂时无法查询处理进度'}}</p>
         <p v-if="reportHint" class="hint" role="status">{{ reportHint }}</p>
         <label>举报类别
-          <select v-model="reportCategory">
+          <select v-model="reportCategory" required>
+            <option value="" disabled>请选择原因</option>
             <option v-for="c in reportCategories" :key="c.id" :value="c.id">{{ c.label }}</option>
           </select>
         </label>
@@ -287,10 +303,10 @@ function submitReply() {
           <input type="checkbox" v-model="reportIncludePlaintext">
           <span>{{ wish.private ? '我自愿附带这封私密信的明文作为举证（默认不上传明文）' : '同时附带这封公开信的正文内容' }}</span>
         </label>
-        <p class="hint" v-if="wish.private">只有勾选上方选项，审核人员才能在这次举报中看到你附上的原文。</p>
+        <p class="hint" v-if="wish.private">只有勾选上方选项，站主才能在这次举报中看到你附上的原文。补充说明会一同提交，请勿填写密钥。</p>
         <div class="actions">
           <button type="button" class="minor" @click="reporting = false">取消</button>
-          <button class="primary" :disabled="busy">提交举报</button>
+          <button class="primary" :disabled="busy || !reportCategory">提交举报</button>
         </div>
       </form>
     </template>
@@ -334,7 +350,7 @@ function submitReply() {
         <p class="unlock-date"><span><LockKeyhole /> {{ dateText(tree.opensAt) }}</span> <span>（{{ zone(tree.opensAt) }}）才能拆开</span></p>
         <button type="button" class="minor ics-btn" @click="addCalendarReminder"><CalendarPlus />添加日历提醒</button>
       </template>
-      <p v-else-if="!demo && wish.private && !owner"><LockKeyhole /> 这是只有树主可以拆开的端到端加密信件。</p>
+      <p v-else-if="!demo && wish.private && !owner"><LockKeyhole /> 这是端到端加密的私密信，树主和已授权的阅读设备可以拆开。</p>
       <p v-else-if="opening" role="status"><LoaderCircle class="loading-disc" /> 正在拆信…</p>
       <template v-else>
         <p v-if="error" role="alert">{{ error }}</p>

@@ -101,6 +101,11 @@ function fmtTime(ts: number | string | null) {
   return isNaN(d.getTime()) ? String(ts) : d.toLocaleString('zh-CN', { hour12: false })
 }
 
+const mediaNames: Record<string, string> = {image:'图片', handwriting:'手写', audio:'语音', custom_ornament:'自定义挂件'}
+function publicMedia(w: any) {
+  return Object.entries(w.attachmentKinds || {}).map(([kind, count]) => (mediaNames[kind] || '附件') + ' × ' + count).join(' · ')
+}
+
 function fmtUptime(sec: number | null) {
   if (sec === null || sec === undefined) return '—'
   const d = Math.floor(sec / 86400)
@@ -181,10 +186,13 @@ async function loadTab(t: Tab, background = false) {
       if (treeVisFilter.value) qs.set('visibility', treeVisFilter.value)
       treesList.value = (await opsRequest('trees?' + qs.toString())).trees || []
     } else if (t === 'wishes') {
+      const requestedScope = wishScope.value
+      wishesList.value = []
       const [w, r] = await Promise.all([
         opsRequest('wishes?scope=' + wishScope.value),
-        opsRequest('reports'),
+        canManage.value ? opsRequest('reports') : Promise.resolve({reports:[]}),
       ])
+      if (!authed.value || requestedScope !== wishScope.value || (!background && seq !== loadSequence)) return
       wishesList.value = w.wishes || []
       reportsList.value = r.reports || []
     } else if (t === 'collective') {
@@ -297,14 +305,23 @@ async function deleteWish(w: any) {
   }
 }
 
-async function resolveReport(id: string) {
+const reviewLabels:Record<string,string>={open:'待处理',reviewing:'处理中',resolved:'已处理'}
+const topicLabels:Record<string,string>={bug:'使用故障',suggestion:'功能建议',experience:'操作体验',defaults:'默认选项',ui:'界面体验',security:'安全报告',compatibility:'设备兼容',abusive:'不友好内容',harassment:'骚扰',privacy:'个人信息',spam:'广告或刷屏',scam_fraud:'诈骗',explicit_porn:'色情',gambling:'赌博',drugs:'违禁品',external_link:'外部链接',other:'其他'}
+async function showScreenshot(item:any) {
+  if(item.image){item.image='';return}
+  try {item.image=(await opsRequest('feedback/'+item.id+'/image')).image}
+  catch {error.value='无法加载截图，请稍后重试。'}
+}
+async function review(kind:'reports'|'feedback',item:any) {
+  if(item.saving)return
+  item.saving=true
+  const status=item.status==='open'?'reviewing':item.status==='reviewing'?'resolved':'open'
   try {
-    await opsRequest('reports/' + id, 'DELETE')
-    await loadTab('wishes')
-    flash('已归档处理该举报')
+    item.status=(await opsRequest(kind+'/'+item.id,'PATCH',{status})).status
+    flash('已更新为「'+reviewLabels[item.status]+'」')
   } catch (e) {
     error.value = e instanceof Error ? e.message : '操作失败'
-  }
+  } finally {item.saving=false}
 }
 
 async function removeCollective(treeShareOrId: string) {
@@ -689,10 +706,11 @@ onBeforeUnmount(() => { clearInterval(pollId); closePrompt() })
             <div class="ops-topbar-actions">
               <button type="button" class="ops-btn" :class="{ primary: wishScope === 'public' }" @click="wishScope = 'public'">公开祝福</button>
               <button type="button" class="ops-btn" :class="{ primary: wishScope === 'private' }" @click="wishScope = 'private'">端到端加密祝福（仅元数据）</button>
+              <button type="button" class="ops-btn" @click="loadTab('wishes')" :disabled="loadingTab === 'wishes'"><RefreshCw />刷新列表</button>
             </div>
           </div>
           <div class="ops-info-banner">
-            管理员仅可审查公开祝福及树主主动附带明文的举报记录。私密祝福在本机解密，后台仅显示元数据。
+            管理员仅可审查公开祝福及树主主动附带明文的举报记录。公开祝福到拆信时间才显示摘要。附件只列类型与数量，私密祝福不显示正文和附件。
           </div>
           <div class="ops-card ops-table-wrap" style="margin-bottom:16px">
             <h3>{{ wishScope === 'public' ? '最新公开祝福' : '最新私密祝福（端到端加密）' }}</h3>
@@ -704,7 +722,13 @@ onBeforeUnmount(() => { clearInterval(pollId); closePrompt() })
                   <td>{{ w.author || '匿名朋友' }}</td>
                   <td>
                     <span v-if="w.private" class="ops-badge neutral">[端到端加密密文 · 管理员不可见]</span>
-                    <span v-else>{{ w.contentPreview }}</span>
+                    <template v-else>
+                      <span v-if="w.sealed" class="ops-badge neutral">未到拆信时间<template v-if="w.opensAt"> · {{ fmtTime(w.opensAt) }}</template></span>
+                      <span v-else-if="w.contentPreview?.trim()" style="overflow-wrap:anywhere">{{ w.contentPreview }}</span>
+                      <span v-else-if="publicMedia(w)" class="ops-badge warn">有附件，无可显示的正文</span>
+                      <span v-else class="ops-badge warn">暂无可显示的正文，请核查</span>
+                      <div v-if="publicMedia(w)"><small>{{ publicMedia(w) }}</small></div>
+                    </template>
                   </td>
                   <td>{{ fmtTime(w.createdAt) }}</td>
                   <td><button type="button" class="ops-btn danger" v-if="canManage" @click="deleteWish(w)">删除</button></td>
@@ -712,17 +736,17 @@ onBeforeUnmount(() => { clearInterval(pollId); closePrompt() })
               </tbody>
             </table>
           </div>
-          <div class="ops-card ops-table-wrap">
+          <div v-if="canManage" class="ops-card ops-table-wrap">
             <h3>树主举报记录 ({{ reportsList.length }})</h3>
             <table class="ops-table">
               <thead><tr><th>类别</th><th>备注</th><th>自愿举证明文</th><th>时间</th><th>操作</th></tr></thead>
               <tbody>
                 <tr v-for="rep in reportsList" :key="rep.id">
-                  <td><span class="ops-badge warn">{{ rep.category }}</span></td>
+                  <td><span class="ops-badge warn">{{ topicLabels[rep.category] || rep.category }}</span></td>
                   <td>{{ rep.note || '—' }}</td>
-                  <td>{{ rep.include_plaintext ? (rep.reported_content || '（空）').slice(0, 160) : '未附带明文' }}</td>
+                  <td><details v-if="rep.include_plaintext && rep.reported_content"><summary>查看自愿附文</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:360px">{{rep.reported_content}}</p></details><span v-else>{{rep.include_plaintext?'暂不可读':'未附文'}}</span></td>
                   <td>{{ fmtTime(rep.created_at) }}</td>
-                  <td><button type="button" class="ops-btn" v-if="canManage" @click="resolveReport(rep.id)">标记已处理</button></td>
+                  <td>{{ reviewLabels[rep.status] }} <button type="button" class="ops-btn" :disabled="rep.saving" @click="review('reports',rep)">{{rep.status==='open'?'开始处理':rep.status==='reviewing'?'标记已处理':'重新打开'}}</button></td>
                 </tr>
                 <tr v-if="!reportsList.length"><td colspan="5" style="color:var(--ops-muted);text-align:center">暂无待处理举报</td></tr>
               </tbody>
@@ -850,9 +874,14 @@ onBeforeUnmount(() => { clearInterval(pollId); closePrompt() })
                 <thead><tr><th>类型</th><th>摘要与说明</th><th>时间</th></tr></thead>
                 <tbody>
                   <tr v-for="fb in feedbackData.feedback" :key="fb.id">
-                    <td><span class="ops-badge neutral">{{ fb.category }}</span></td>
-                    <td><strong>{{ fb.title }}</strong><br><small style="color:var(--ops-muted)">{{ fb.description }}</small></td>
-                    <td>{{ fmtTime(fb.created_at) }}</td>
+                    <td><span class="ops-badge neutral">{{ topicLabels[fb.category] || fb.category }}</span></td>
+                    <td><strong>{{ fb.title }}</strong><br><small style="color:var(--ops-muted)">{{ fb.description }}</small>
+                      <p v-if="fb.contact">联系信息 · {{fb.contact}}</p><p v-if="fb.device_info">设备 · {{fb.device_info}}</p>
+                      <button v-if="fb.has_image" class="ops-btn" @click="showScreenshot(fb)">{{fb.image?'收起截图':'查看截图'}}</button>
+                      <img v-if="fb.image" :src="fb.image" alt="反馈截图" style="display:block;max-width:min(500px,65vw)">
+                    </td>
+                    <td>{{ fmtTime(fb.created_at) }} · {{reviewLabels[fb.status]}}
+                      <button class="ops-btn" :disabled="fb.saving" @click="review('feedback',fb)">{{fb.status==='open'?'开始处理':fb.status==='reviewing'?'标记已处理':'重新打开'}}</button></td>
                   </tr>
                   <tr v-if="!feedbackData.feedback.length"><td colspan="3" style="text-align:center;color:var(--ops-muted)">暂无用户反馈</td></tr>
                 </tbody>

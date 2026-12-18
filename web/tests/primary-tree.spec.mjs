@@ -2,7 +2,7 @@ import {test, expect} from '@playwright/test'
 import {generate} from '../src/keys.ts'
 test.use({serviceWorkers:'block',viewport:{width:375,height:790},hasTouch:true,isMobile:true})
 test('手机端主树优先、同年新树确认、跨标签页忘记凭据',async({page,context,request,baseURL},testInfo)=>{
-  expect(baseURL).toBe('http://127.0.0.1:8791')
+  expect(baseURL).toBe('http://127.0.0.1:' + (process.env.EVERPINE_TEST_PORT || '8791'))
   expect(process.env.APP_ENV).toBe('testing')
   expect(process.env.DB_HOST).toBe('127.0.0.1')
   expect(process.env.DB_DATABASE).toMatch(/^everpine_(v3_[a-f0-9]{8}|test[a-z0-9_]*)$/)

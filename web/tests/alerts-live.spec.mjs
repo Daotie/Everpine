@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {generate} from '../src/keys.ts'
 test('匿名树主实时收件、未拆封预览与通知偏好',async({page,request,baseURL})=>{
-  expect(baseURL).toBe('http://127.0.0.1:8791')
+  expect(baseURL).toBe('http://127.0.0.1:' + (process.env.EVERPINE_TEST_PORT || '8791'))
   const k=await generate()
   const headers={Authorization:'Bearer '+k.token}
   const create=await request.post('/api/trees',{data:{ownerHash:k.ownerHash,publicKey:k.publicKey,style:1,scene:0,lights:1,nickname:'EP测试提醒',opensAt:Math.floor(Date.now()/1000)+86400}})
@@ -41,7 +41,7 @@ test('匿名树主实时收件、未拆封预览与通知偏好',async({page,req
 })
 
 test('通知链接在新标签与已打开的首页均能打开通知中心',async({page, baseURL})=>{
-  expect(baseURL).toBe('http://127.0.0.1:8791')
+  expect(baseURL).toBe('http://127.0.0.1:' + (process.env.EVERPINE_TEST_PORT || '8791'))
   for(const width of [390,1179]){
     await page.setViewportSize({width,height:844})
     await page.goto('/#notifications')

@@ -113,7 +113,7 @@ export function buildOfflineHtml(book: KeepsakeBook): string {
   <div class="warn">隐私提醒：本离线纪念册为明文 HTML，不再受原有端到端加密保护，请妥善保存文件。无需联网，不依赖任何外部服务器或字体。</div>
   <nav class="toc"><h2>目录与时间轴</h2><ol>${toc}</ol></nav>
   ${cards || '<p>暂无可导出的祝福。</p>'}
-  <footer>Everpine（冬枝）· 你的数字回忆永远归你所有</footer>
+  <footer>Everpine（冬枝）· 这是保存在你设备上的副本，请妥善保管。</footer>
 </div>
 </body>
 </html>`

@@ -265,7 +265,7 @@ class WinterController extends Controller
         abort_if(!$opens && ($data['growth'] ?? '') === 'time', 422, '按时间成长需要先设置拆信时间');
         abort_if($opens && $opens <= ReleaseClock::now(), 422, '请选择将来的拆信时间');
 
-        $vis = $data['visibility'] ?? 'public';
+        $vis = $data['visibility'] ?? 'unlisted';
         // Privacy invariant: only public trees may participate in The Everpine Collective.
         $optIn = $vis === 'public' && (bool) ($data['collectiveOptIn'] ?? false) && $this->settings->featureEnabled('collective');
 
@@ -391,7 +391,7 @@ class WinterController extends Controller
     public function layout(Request $r, string $tree): array
     {
         $data = $r->validate(['revision' => 'required|string|size:64', 'positions' => 'required|array']);
-        return DB::transaction(function () use ($r, $tree, $data) {
+        $result = DB::transaction(function () use ($r, $tree, $data) {
             $row = $this->owner($r, $tree, true);
             $current = DB::table('wishes')->where('tree_id', $tree)->whereNotNull('slot')
                 ->lockForUpdate()->pluck('slot', 'id')->all();
@@ -439,8 +439,18 @@ class WinterController extends Controller
                     array_merge($bindings, [$tree], array_keys($group))
                 );
             }
+            if ($moves) $this->touchDecorations($tree);
             return $this->view($row, true);
         });
+        if ($result['collectiveOptIn']) $this->collective->invalidateCache();
+        return $result;
+    }
+
+    /** Update the incremental cursor in the same transaction as the visible change. */
+    private function touchDecorations(string $tree): void
+    {
+        DB::table('trees')->where('id', $tree)->where('collective_opt_in', true)
+            ->update(['collective_updated_at' => now()->utc()->format('Y-m-d H:i:s.u')]);
     }
 
     private function chooseSlot(string $tree, ?int $preferred): int
@@ -549,7 +559,7 @@ class WinterController extends Controller
             abort_if($r->has('box'), 422);
             $r->validate(['content' => 'required|string|max:300000']);
             $content = (string) $r->input('content');
-            abort_if(trim($content) === '', 422, '请填写祝福内容');
+            abort_if(WishPreview::withoutBlankPrefix($content) === '', 422, '请至少输入一个可见字符');
             $this->assertSafePublicText($content, '祝福内容', $r);
         }
 
@@ -571,6 +581,10 @@ class WinterController extends Controller
             $slot = $this->chooseSlot($row->id, $data['slot'] ?? null);
             $id = (string) Str::uuid();
             $now = now()->utc();
+            // Recheck after the tree lock. A stale selection must never publish a name immediately.
+            if ($revealMode === 'scheduled') {
+                abort_if((int) ($data['revealAt'] ?? 0) <= $now->timestamp, 422, '请选择将来的署名揭晓时间。');
+            }
             DB::table('wishes')->insert([
                 'tree_id' => $row->id,
                 'id' => $id,
@@ -579,7 +593,7 @@ class WinterController extends Controller
                 'author_face' => $publicAuthorNow !== null ? ($data['face'] ?? null) : null,
                 ...$preview,
                 'reveal_mode' => $revealMode,
-                'reveal_at' => !empty($data['revealAt']) ? Carbon::createFromTimestampUTC((int) $data['revealAt']) : null,
+                'reveal_at' => $revealMode === 'scheduled' ? Carbon::createFromTimestampUTC((int) $data['revealAt']) : null,
                 'revealed_author' => $delayedAuthor,
                 'sender_token_hash' => $data['senderTokenHash'] ?? null,
                 'reply_public_key' => $data['replyPublicKey'] ?? null,
@@ -694,14 +708,17 @@ class WinterController extends Controller
     public function moderate(Request $r, string $tree, string $id): array
     {
         $r->validate(['hidden' => 'required|boolean']);
-        return DB::transaction(function () use ($r, $tree, $id) {
+        $result = DB::transaction(function () use ($r, $tree, $id) {
             $row = $this->owner($r, $tree, true);
             $wish = DB::table('wishes')->where('tree_id', $tree)->find($id);
             abort_unless($wish, 404);
             $slot = $r->boolean('hidden') ? null : ($wish->slot ?? $this->chooseSlot($tree, null));
             DB::table('wishes')->where('id', $id)->update(['slot' => $slot, 'updated_at' => now()->utc()]);
+            $this->touchDecorations($tree);
             return $this->view($row, true);
         });
+        if ($result['collectiveOptIn']) $this->collective->invalidateCache();
+        return $result;
     }
 
     public function destroyWish(Request $r, string $tree, string $id): array
@@ -710,10 +727,19 @@ class WinterController extends Controller
             $row = $this->owner($r, $tree, true);
             $deleted = DB::table('wishes')->where('tree_id', $tree)->where('id', $id)->delete();
             abort_unless($deleted > 0, 404, '未找到这封祝福');
+            $this->touchDecorations($tree);
             return $this->view($row, true);
         });
         $this->collective->invalidateCache();
         return $result;
+    }
+
+    public function reportStatus(Request $r, string $tree, string $id): array
+    {
+        $this->owner($r, $tree);
+        $status = DB::table('wish_reports')->where('tree_id', $tree)->where('wish_id', $id)
+            ->orderByDesc('created_at')->value('status');
+        return ['status' => $status];
     }
 
     public function reportWish(Request $r, string $tree, string $id): array
@@ -738,6 +764,17 @@ class WinterController extends Controller
                     ? ($data['plaintext'] ?? null)
                     : ($data['plaintext'] ?? $wish->content);
             }
+            if ($include) {
+                abort_unless(is_string($reportedContent) && trim($reportedContent) !== '', 422, '未读取到原文，请重新拆信后再试');
+            }
+            // The owner row is locked above. A retry of the same evidence is idempotent.
+            $previous = DB::table('wish_reports')->where('tree_id',$tree)->where('wish_id',$id)
+                ->where('status','!=','resolved')->where('category',$data['category'])
+                ->where('include_plaintext',$include)->where('note',$data['note'] ?? null)
+                ->orderByDesc('created_at')->first();
+            if ($previous && $previous->reported_content === $reportedContent) {
+                return ['id' => $previous->id, 'recorded' => true, 'status' => $previous->status];
+            }
             $reportId = (string) Str::uuid();
             DB::table('wish_reports')->insert([
                 'id' => $reportId,
@@ -749,7 +786,7 @@ class WinterController extends Controller
                 'reported_content' => $reportedContent,
                 'created_at' => now()->utc(),
             ]);
-            return ['id' => $reportId, 'recorded' => true];
+            return ['id' => $reportId, 'recorded' => true, 'status' => 'open'];
         });
     }
 
@@ -782,7 +819,7 @@ class WinterController extends Controller
         } else {
             $r->validate(['content' => 'required|string|max:300000']);
             $content = (string) $r->input('content');
-            abort_if(trim($content) === '', 422, '祝福内容不能为空');
+            abort_if(WishPreview::withoutBlankPrefix($content) === '', 422, '请至少输入一个可见字符');
             $this->assertSafePublicText($content, '祝福内容', $r);
             $updates['content'] = $content;
         }
@@ -801,7 +838,10 @@ class WinterController extends Controller
         abort_unless($wish && $wish->sender_token_hash && hash_equals($wish->sender_token_hash, hash('sha256', $token)), 403, '发送者管理凭证无效');
         $tree = DB::table('trees')->where('id', $wish->tree_id)->first();
         abort_unless($tree, 404);
-        $this->beforeRelease($wish, fn ($query) => $query->delete());
+        $this->beforeRelease($wish, function ($query) use ($wish) {
+            $query->delete();
+            $this->touchDecorations($wish->tree_id);
+        });
         AlertEngine::emit($wish->tree_id,'withdrawn',$id);
         $this->collective->invalidateCache();
         return ['ok' => true, 'withdrawn' => true];

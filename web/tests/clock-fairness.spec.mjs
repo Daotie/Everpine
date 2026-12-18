@@ -6,7 +6,7 @@ import { encodeLetter, readingCode } from '../src/keepsakes/capsules.ts'
 // keep running, as they do when a person changes the device calendar.
 const year = 365 * 86400
 async function deadline(request, baseURL) {
-  expect(baseURL).toBe('http://127.0.0.1:8791')
+  expect(baseURL).toBe('http://127.0.0.1:' + (process.env.EVERPINE_TEST_PORT || '8791'))
   const response = await request.get('/api/health')
   expect(response.ok()).toBeTruthy()
   const now = Number(response.headers()['x-everpine-time'])

@@ -55,6 +55,8 @@ return [
     'report_categories' => [
         'spam',
         'harassment',
+        'abusive',
+        'privacy',
         'explicit_porn',
         'gambling',
         'drugs',

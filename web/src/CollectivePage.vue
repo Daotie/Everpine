@@ -189,7 +189,7 @@ function findMyTree() {
     notify('已定位到你的冬枝')
     return
   }
-  notify('你在这个浏览器保存的树暂未加入共生之树，可在「装扮 → 树主设置」中开启参与')
+  notify('你在这个浏览器保存的树暂未加入共生之树，可在「空间设置 → 下一步」中开启参与')
 }
 
 const searchResults = computed(() => {

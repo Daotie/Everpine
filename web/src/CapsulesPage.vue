@@ -79,7 +79,7 @@ const opensAt = computed(() => {
 const count = computed(() => Array.from(body.value).length)
 const hints = {
   new_year_wish: '到期后回来看看，可以记下心愿是否实现。',
-  future_self: '寄给本机匿名身份。到期后再来冬枝，会看到拆信提醒。',
+  future_self: '写给未来的自己。请保留本机凭据，到期后回来拆信。',
   future_friend: '封存后把链接发给好友。私密信还需要通过另一条渠道发送阅读码。',
 }
 function problem(text: string) {
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
               <div class="cap-paper">
                 <input v-model="recipient" aria-label="收件对象" maxlength="32" :placeholder="kind==='future_friend'?'写给谁（可选）':'给这封信起个名字（可选）'">
                 <textarea v-model="body" aria-label="信件正文" :placeholder="kind==='new_year_wish'?'新的一年，我希望……':'有些话，想留到那天再说……'" rows="5" spellcheck="false"/>
-                <div class="ks-row"><span>{{ count.toLocaleString() }} / 300,000</span><input aria-label="署名" v-model="author" maxlength="24" placeholder="署名（留空匿名）"></div>
+                <div class="ks-row"><span>{{ count.toLocaleString() }} / 300,000</span><input aria-label="署名" v-model="author" maxlength="24" placeholder="署名（留空显示匿名朋友）"></div>
               </div>
             </template>
             <template v-else-if="step===1">
@@ -379,13 +379,13 @@ onBeforeUnmount(() => {
                 <button type="button" :aria-pressed="isPrivate" @click="isPrivate=true"><LockKeyhole/>私密</button>
                 <button type="button" :aria-pressed="!isPrivate" @click="isPrivate=false"><Globe2/>公开</button>
               </div>
-              <p>由服务器按时开放。{{ isPrivate ? (kind==='future_friend'?'正文在本机加密，好友还需要单独的阅读码。':'正文在本机加密，请保管好恢复凭据。'):'正文以明文存放，到期后持链接者均可阅读。' }}署名和收件对象不加密。</p>
+              <p>由服务器按时开放。{{ isPrivate ? (kind==='future_friend'?'正文在本机加密，好友还需要单独的阅读码。':'正文在本机加密，请保管好恢复凭据。'):'正文以明文存放，到期后持链接者均可阅读。' }}署名和收件对象不加密，拿到链接的人在拆信前也能看到。</p>
               <label>提醒备忘（仅存本机）<input v-model="note" maxlength="120" placeholder="例如，和那年跨年的朋友一起拆封"></label>
             </template>
             <template v-else>
               <div class="ks-row"><GiftWrap :key="wrap" :wrap-id="wrap" compact/><div><h2>{{ recipient || labels[kind] }}</h2><p>{{ isPrivate?'私密':'公开' }} · {{ dateText(opensAt) }} {{ zone(opensAt) }}</p></div></div>
               <LetterPaper preview :ornament-id="0" :paper="paper" :author="author" :body="body"/>
-              <p>封存后不能改时间。本机将保留管理凭据和加密编辑副本，拆封前可在这个浏览器续写。请在自己的设备操作。</p>
+              <p>封存后不能改时间。管理凭据和加密编辑副本会保存在此浏览器，拆信前可在这里续写。请勿在共用设备上保存。</p>
             </template>
           </fieldset>
           <div class="ks-row cap-next">

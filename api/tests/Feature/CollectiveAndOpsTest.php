@@ -205,6 +205,7 @@ class CollectiveAndOpsTest extends TestCase
         $this->assertTrue($privWish['private']);
         $this->assertNull($privWish['contentPreview']);
         $this->assertArrayNotHasKey('box', $privWish);
+        $this->assertArrayNotHasKey('attachmentKinds', $privWish);
 
         // Dangerous operation (delete tree) requires confirmPassword!
         $this->withToken($opsToken)->deleteJson('/api/ops/trees/' . $tree['id'], ['confirmPassword' => 'wrong'])->assertForbidden();

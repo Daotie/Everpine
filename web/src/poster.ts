@@ -195,7 +195,7 @@ function footer(c:Ctx,art:Art,options:PosterOptions) {
     ?art.count+' 封祝福'+(art.pages>1?'    ·    第 '+art.page+' / '+art.pages+' 页':'')
     :'W I N T E R    P O S T'
   const cap=art.accepting
-    ?(art.local?'本地预览 · 仅本机可访问':'无需登录，可以匿名写下祝福')
+    ?(art.local?'本地预览 · 仅本机可访问':'无需登录，可不署名')
     :(art.local?'暂不收信 · 仅本机可访问':'树主暂时停止接收新祝福')
   text(c,count,x,1657,633,31,dark?'#ffd993':right?red:'#966327',sans,600,'left')
   text(c,art.accepting?'扫码挂一封冬日来信':'扫码看看这棵冬枝',x,1740,650,64,color,serif,700,'left')
@@ -517,5 +517,5 @@ export async function preparePoster(tree:Tree,link:string,page:number,scale:numb
 // Programmatic default for callers outside the interactive studio.
 export async function paint(tree:Tree,link:string,page=0,scale=1) {
   const draw=await preparePoster(tree,link,page,scale,['localhost','127.0.0.1','[::1]'].includes(location.hostname))
-  return draw({template:'harbor',title:'',nickname:true,ornaments:true})
+  return draw({template:'harbor',title:'',nickname:false,ornaments:false})
 }

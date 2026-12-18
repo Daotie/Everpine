@@ -64,7 +64,44 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange',visibilityChanged)
 })
 
-const category = ref('bug')
+const category = ref('')
+const screenshot=ref('')
+const preparing=ref(false)
+const imageError=ref('')
+async function selectImage(event:Event) {
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if(!file || preparing.value || sending.value)return
+  screenshot.value=imageError.value=''
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size>8*1024*1024){
+    imageError.value='请选择不超过 8 MB 的 PNG、JPEG 或 WebP 图片。'
+    return
+  }
+  preparing.value=true
+  try {
+    const bitmap=await createImageBitmap(file)
+    try {
+      const canvas=document.createElement('canvas')
+      const scale=Math.min(1,1440/Math.max(bitmap.width,bitmap.height))
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale))
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+      const context=canvas.getContext('2d')!
+      context.fillStyle='#fff'
+      context.fillRect(0,0,canvas.width,canvas.height)
+      context.drawImage(bitmap,0,0,canvas.width,canvas.height)
+      for(const q of [.85,.68,.5,.36]){
+        const preview=canvas.toDataURL('image/jpeg',q)
+        if(preview.length<=460000 && preview.startsWith('data:image/jpeg;base64,')){
+          screenshot.value=preview
+          return
+        }
+      }
+      imageError.value='压缩后图片仍过大，请先裁剪截图。'
+    } finally {bitmap.close()}
+  } catch {imageError.value='无法读取图片，请重新选择或仅提交文字。'}
+  finally {preparing.value=false}
+}
 const title = ref('')
 const description = ref('')
 const contact = ref('')
@@ -79,7 +116,7 @@ const feedback=useAutoDraft('feedback',()=>({category:category.value,title:title
 },{empty:d=>!d.title && !d.description})
 const feedbackStatus=feedback.status
 async function send() {
-  if (sending.value || !title.value.trim() || !description.value.trim()) return
+  if (sending.value || preparing.value || !category.value || !title.value.trim() || !description.value.trim()) return
   error.value = message.value = ''
   const deviceInfo=device.value ? (navigator.platform || 'web') + ' · ' + innerWidth + '×' + innerHeight : null
   if ([title.value,description.value,contact.value,deviceInfo||''].some(v => /E[PCR]1\.|-----BEGIN [^-]*PRIVATE KEY-----|\bBearer\s+[a-z0-9._-]{16,}|(?:^|[\s#])(?:key|secret|token)=[^\s]{16,}/i.test(v))) {
@@ -89,7 +126,8 @@ async function send() {
   sending.value = true
   try {
     await request('feedback','POST',{category:category.value, title:title.value.trim(), description:description.value.trim(), contact:contact.value.trim() || null,
-      deviceInfo })
+      deviceInfo, screenshot:screenshot.value || null })
+    screenshot.value=imageError.value=category.value=''
     title.value = description.value = contact.value = ''
     device.value = false
     await feedback.clear()
@@ -115,16 +153,26 @@ async function send() {
       <p>请勿填写私密祝福、分享链接或密钥。联系信息可留空。</p>
       <section>
         <form @submit.prevent="send" class="fb-form">
+          <fieldset :disabled="sending" style="border:0;padding:0;margin:0;min-width:0;display:grid;gap:14px">
           <small v-if="feedbackStatus" role="status">{{feedbackStatus}}</small>
           <div class="columns">
-            <label>反馈类别<select v-model="category"><option value="bug">使用故障</option><option value="suggestion">功能建议</option><option value="ui">界面体验</option><option value="compatibility">设备兼容</option><option value="security">安全报告</option></select></label>
+            <label>反馈类别<select v-model="category" required><option disabled value="">请选择类别</option><option value="experience">操作体验建议</option><option value="defaults">默认选项建议</option><option value="bug">使用故障</option><option value="suggestion">功能建议</option><option value="ui">界面体验</option><option value="compatibility">设备兼容</option><option value="security">安全报告</option></select></label>
             <label>联系方式（可选）<input v-model="contact" maxlength="120" placeholder="邮箱或称呼"></label>
           </div>
           <label>简要标题<input v-model="title" maxlength="120" required></label>
           <label>详细说明<textarea v-model="description" rows="5" maxlength="4000" required /></label>
+          <label>截图（可选，不保存到草稿）<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="preparing" @change="selectImage"></label>
+          <small>上传前请遮住姓名、密钥、二维码和信件内容。选中的截图将随反馈一起交给站主。</small>
+          <p v-if="preparing" role="status">正在压缩截图…</p>
+          <p v-if="imageError" role="alert">{{imageError}}</p>
+          <template v-if="screenshot">
+            <img :src="screenshot" alt="将提交的截图" style="max-width:100%;max-height:320px;object-fit:contain">
+            <button type="button" @click="screenshot=''">移除截图</button>
+          </template>
           <label class="check-row"><input type="checkbox" v-model="device">附带屏幕尺寸与平台类型</label>
           <p v-if="error" role="alert"><CircleAlert />{{ error }}</p><p v-if="message" role="status"><Check />{{ message }}</p>
-          <div class="actions"><button class="accent" :disabled="sending || !title.trim() || !description.trim()"><LoaderCircle v-if="sending" class="turning" /><MessageSquarePlus v-else />{{ sending ? '提交中…' : '提交反馈' }}</button></div>
+          <div class="actions"><button class="accent" :disabled="sending || preparing || !category || !title.trim() || !description.trim()"><LoaderCircle v-if="sending" class="turning" /><MessageSquarePlus v-else />{{ sending ? '提交中…' : '提交反馈' }}</button></div>
+          </fieldset>
         </form>
       </section>
     </main>

@@ -88,6 +88,11 @@ class ReleaseClockTest extends TestCase
         $preview = fn () => collect($ops->wishes(Request::create('/'))['wishes'])->firstWhere('id', $public);
         $this->assertTrue($preview()['sealed']);
         $this->assertNull($preview()['contentPreview']);
+        $this->assertSame($this->at, $preview()['opensAt']);
+        $this->flushHeaders()->postJson("$share/wishes", [
+            'ornament'=>3, 'private'=>false, 'content'=>'   ', 'attachmentIds'=>[(string) Str::uuid()],
+        ])->assertUnprocessable();
+        $this->withHeader('X-Sender-Token', $this->sender);
 
         $this->travelTo(Carbon::createFromTimestampUTC($this->at));
         $this->putJson("/api/wishes/$id/sender", ['box'=>$this->envelope()])->assertConflict();
@@ -98,6 +103,70 @@ class ReleaseClockTest extends TestCase
         $this->assertSame('定时公开的信', $preview()['contentPreview']);
         $this->withToken($this->owner)->getJson("$mine/wishes/$id")->assertOk()
             ->assertJsonPath('box.cipher', $payload['cipher'])->assertJsonPath('author', '冬日好友');
+    }
+
+    public function test_public_wishes_require_visible_text_on_create_and_edit(): void
+    {
+        $tree = $this->postJson('/api/trees', ['style'=>0,'scene'=>0,'lights'=>0] + $this->schedule())->assertOk()->json();
+        $url = '/api/t/'.$tree['share'].'/wishes';
+        $base = ['private'=>false, 'ornament'=>4, 'senderTokenHash'=>hash('sha256', $this->sender)];
+        $blank = "\u{200B}\u{200D}\u{FE0F}\u{3164}\u{2800}\u{00A0}";
+        $this->postJson($url, $base + ['content'=>$blank])->assertUnprocessable();
+        $this->postJson($url, $base)->assertUnprocessable();
+        $emoji = "☃️🎄👩‍🎨";
+        $id = $this->postJson($url, $base + ['content'=>$emoji])->assertOk()->json('id');
+        $this->withHeader('X-Sender-Token', $this->sender)
+            ->putJson("/api/wishes/$id/sender", ['content'=>$blank])->assertUnprocessable();
+        $this->assertDatabaseHas('wishes', ['id'=>$id, 'content'=>$emoji]);
+    }
+
+    public function test_public_summary_counts_exclude_private_and_do_not_print_content(): void
+    {
+        $profile = ['style'=>0,'scene'=>0,'lights'=>0];
+        $future = $this->postJson('/api/trees', $profile + $this->schedule())->assertOk()->json();
+        $open = $this->postJson('/api/trees', $profile + ['opensAt'=>null] + $this->schedule())->assertOk()->json();
+        $this->postJson('/api/t/'.$future['share'].'/wishes', ['ornament'=>4, 'private'=>false, 'content'=>'未开放'])->assertOk();
+        $url = '/api/t/'.$open['share'].'/wishes';
+        $this->postJson($url, ['ornament'=>1, 'private'=>true, 'box'=>$this->envelope()])->assertOk();
+        foreach (['可读', str_repeat("\u{200B}", 240).'文字', '没有附件', '有附件'] as $index=>$text) {
+            $id = $this->postJson($url, ['ornament'=>2, 'private'=>false, 'content'=>$text])->assertOk()->json('id');
+            if ($index>=2) DB::table('wishes')->where('id', $id)->update(['content'=>null]);
+        }
+        foreach (['image','audio'] as $kind) {
+            $file = (string) Str::uuid();
+            DB::table('wish_attachments')->insert([
+                'id'=>$file, 'tree_id'=>$open['id'], 'wish_id'=>$id, 'kind'=>$kind, 'encrypted'=>false,
+                'mime'=>'application/octet-stream', 'size_bytes'=>256, 'storage_path'=>$file.'.bin', 'created_at'=>now(),
+            ]);
+        }
+        $this->artisan('everpine:check-public-previews')
+            ->expectsOutput('{"sealed":1,"visible":1,"blank_prefix":1,"empty_with_media":1,"empty_without_media":1}')
+            ->assertSuccessful();
+    }
+
+    public function test_ops_distinguishes_public_attachments_and_legacy_empty_text(): void
+    {
+        $tree = $this->postJson('/api/trees', ['style'=>0,'scene'=>0,'lights'=>0,'opensAt'=>null] + $this->schedule())->assertOk()->json();
+        $id = $this->postJson('/api/t/'.$tree['share'].'/wishes', [
+            'ornament'=>1, 'private'=>false, 'content'=>str_repeat("\u{200B}", 250).'有文字',
+        ])->assertOk()->json('id');
+        $read = fn () => collect(app(OpsController::class)->wishes(Request::create('/'))['wishes'])->firstWhere('id', $id);
+        $this->assertFalse($read()['sealed']);
+        $this->assertSame('有文字', $read()['contentPreview']);
+        DB::table('wishes')->where('id', $id)->update(['content'=>null]);
+        $this->assertSame('', $read()['contentPreview']);
+        $this->assertEmpty((array) $read()['attachmentKinds']);
+        foreach (['image','image','audio','handwriting'] as $kind) {
+            $file = (string) Str::uuid();
+            DB::table('wish_attachments')->insert([
+                'id'=>$file, 'tree_id'=>$tree['id'], 'wish_id'=>$id, 'kind'=>$kind, 'encrypted'=>false,
+                'mime'=>'application/octet-stream', 'size_bytes'=>256, 'storage_path'=>$file.'.bin', 'created_at'=>now(),
+            ]);
+        }
+        $this->assertSame(2, $read()['attachmentKinds']->image);
+        $this->assertSame(1, $read()['attachmentKinds']->audio);
+        $this->assertSame(1, $read()['attachmentKinds']->handwriting);
+        $this->assertStringNotContainsString('storage_path', json_encode($read()));
     }
 
     public function test_private_capsule_only_releases_to_corresponding_reader_at_exact_second(): void

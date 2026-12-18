@@ -36,6 +36,7 @@ function colors(name:string){
       </span>
     </label>
     <small role="status" :key="chosen">{{starterStyles.find(s=>s.id===chosen)?.detail}}</small>
+    <small>新小屋默认仅同镇居民能进屋看装修和留言。进屋后点「访问权限」可更改。外观仍对进镇的人可见。</small>
   </fieldset>
 </template>
 
