@@ -1,0 +1,19 @@
+# Optional local development Docker Compose for Everpine (冬枝).
+# Production on Baota Panel uses the server's native Nginx, PHP 8.3 FPM, and MySQL 8.4 — Docker is NOT required.
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: everpine
+      MYSQL_USER: everpine_dev
+      MYSQL_PASSWORD: everpine_dev_password
+      MYSQL_ROOT_PASSWORD: everpine_root_dev_password
+    ports:
+      - "127.0.0.1:33060:3306"
+    volumes:
+      - everpine_mysql_dev:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+
+volumes:
+  everpine_mysql_dev:

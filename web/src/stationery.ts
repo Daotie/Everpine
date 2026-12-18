@@ -1,0 +1,338 @@
+export const STATIONERY_IDS = [
+  'classic-christmas',
+  'warm-handwritten',
+  'deep-winter-night',
+  'vintage-kraft',
+  'snowflake-crystal',
+  'burgundy-champagne',
+  'minimal-white',
+  'pine-botanical',
+  'starry-moon',
+  'warm-fairytale',
+  'aurora-fjord',
+  'camellia-silk',
+  'cocoa-check',
+  'cobalt-porcelain',
+] as const
+
+export type StationeryId = typeof STATIONERY_IDS[number]
+
+export interface StationeryTheme {
+  id: StationeryId
+  index: number
+  name: string
+  subtitle: string
+  dark: boolean
+  ink: string
+  paper: string
+  paperAlt: string
+  trim: string
+  bodyColor: string
+  mutedColor: string
+  stampStock: string
+  envelopeBody: [string, string]
+  envelopeFlap: [string, string]
+  envelopeStroke: string
+  envelopeLining: string
+  sealOuter: string
+  sealInner: string
+  sealAccent: string
+  animation: string
+  /** 32x32 SVG path for postmark / header motif */
+  mark: string
+  /** Optional corner botanical/ornamental SVG path in 40x40 viewBox */
+  corner: string
+}
+
+export const STATIONERY_THEMES: readonly StationeryTheme[] = [
+  {
+    id: 'classic-christmas',
+    index: 0,
+    name: '经典圣诞信纸',
+    subtitle: '红绿航空纹与暖金星印',
+    dark: false,
+    ink: '#9c3227',
+    paper: '#fff9eb',
+    paperAlt: '#f8eed8',
+    trim: '#256c57',
+    bodyColor: '#252c2a',
+    mutedColor: '#6f5c4a',
+    stampStock: '#fffdf4',
+    envelopeBody: ['#fff6de', '#ebd2a3'],
+    envelopeFlap: ['#fffdf4', '#f6e6c3'],
+    envelopeStroke: '#c3905c',
+    envelopeLining: '#9c3227',
+    sealOuter: '#a92c24',
+    sealInner: '#7e1e18',
+    sealAccent: '#f2c179',
+    animation: 'unseal-classic',
+    mark: 'M16 7 9 16h4l-6 7h18l-6-7h4ZM16 23v5M12 28h8M16 2v4m-2-2h4M5 13h2m-1-1v2M25 13h2m-1-1v2',
+    corner: 'M4 20Q4 4 20 4M9 15a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 9a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0',
+  },
+  {
+    id: 'warm-handwritten',
+    index: 1,
+    name: '暖白手写信纸',
+    subtitle: '棉质竖栏与楷意墨迹',
+    dark: false,
+    ink: '#8c5332',
+    paper: '#fdfaf2',
+    paperAlt: '#f6efe0',
+    trim: '#c97b5d',
+    bodyColor: '#3b2d22',
+    mutedColor: '#816a57',
+    stampStock: '#fffcf5',
+    envelopeBody: ['#fbf6ea', '#eadec7'],
+    envelopeFlap: ['#fffdf7', '#f3ead6'],
+    envelopeStroke: '#bfa584',
+    envelopeLining: '#d89b79',
+    sealOuter: '#a6623e',
+    sealInner: '#7d4426',
+    sealAccent: '#f4d8b5',
+    animation: 'unseal-handwritten',
+    mark: 'M24 6 12 18l-3 7 7-3L28 10ZM19 11l4 4M5 27h17',
+    corner: 'M5 18c2-8 6-12 14-13M6 12c3-2 6-5 8-8',
+  },
+  {
+    id: 'deep-winter-night',
+    index: 2,
+    name: '深蓝冬夜',
+    subtitle: '午夜松林与冷银星霜',
+    dark: true,
+    ink: '#f0cf8c',
+    paper: '#10203a',
+    paperAlt: '#172e52',
+    trim: '#7da9d8',
+    bodyColor: '#eef2f9',
+    mutedColor: '#a6bdd8',
+    stampStock: '#1c3354',
+    envelopeBody: ['#142847', '#0c1a30'],
+    envelopeFlap: ['#1c365e', '#11233f'],
+    envelopeStroke: '#6d8fb8',
+    envelopeLining: '#294c7a',
+    sealOuter: '#c89e52',
+    sealInner: '#987231',
+    sealAccent: '#fff0c4',
+    animation: 'unseal-night',
+    mark: 'M14 5a10 10 0 1 0 11 13A9.5 9.5 0 0 1 14 5ZM23 4q0 5 4 5-4 0-4 5 0-5-4-5 4 0 4-5ZM7 24h18M11 24l5-6 5 6',
+    corner: 'M4 4h14M4 4v14M9 9l2-2 2 2-2 2Z',
+  },
+  {
+    id: 'vintage-kraft',
+    index: 3,
+    name: '复古牛皮纸',
+    subtitle: '厚牛皮纤维与旧邮戳',
+    dark: false,
+    ink: '#6d3e24',
+    paper: '#e9d6b8',
+    paperAlt: '#dfc49c',
+    trim: '#8f5f34',
+    bodyColor: '#342316',
+    mutedColor: '#6f5036',
+    stampStock: '#f3e5cc',
+    envelopeBody: ['#dec198', '#c6a273'],
+    envelopeFlap: ['#e7cfa9', '#d2b082'],
+    envelopeStroke: '#8d6239',
+    envelopeLining: '#7c4c2b',
+    sealOuter: '#8d3e28',
+    sealInner: '#652817',
+    sealAccent: '#eab783',
+    animation: 'unseal-kraft',
+    mark: 'M5 9h22v15H5ZM5 9l11 9 11-9M5 24l7-6M27 24l-7-6',
+    corner: 'M4 16V4h12M8 8h4v4H8Z',
+  },
+  {
+    id: 'snowflake-crystal',
+    index: 4,
+    name: '雪花冰晶',
+    subtitle: '冰川微格与六角霜纹',
+    dark: false,
+    ink: '#28648a',
+    paper: '#f1f8fd',
+    paperAlt: '#e4f1fa',
+    trim: '#6aa4c8',
+    bodyColor: '#1a364c',
+    mutedColor: '#587b95',
+    stampStock: '#fafdff',
+    envelopeBody: ['#e6f3fc', '#cde4f5'],
+    envelopeFlap: ['#f4faff', '#dceefa'],
+    envelopeStroke: '#7aa9c9',
+    envelopeLining: '#528cb5',
+    sealOuter: '#35749c',
+    sealInner: '#215375',
+    sealAccent: '#d6f0ff',
+    animation: 'unseal-crystal',
+    mark: 'M16 4v24M5.6 10l20.8 12M26.4 10 5.6 22M13 7l3 3 3-3M13 25l3-3 3 3M7 14l3-1-1-3M25 18l-3 1 1 3',
+    corner: 'M10 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z',
+  },
+  {
+    id: 'burgundy-champagne',
+    index: 5,
+    name: '酒红与香槟金',
+    subtitle: '绒面绛红与香槟金框',
+    dark: true,
+    ink: '#ebd09a',
+    paper: '#421520',
+    paperAlt: '#531c29',
+    trim: '#c99b56',
+    bodyColor: '#fbf1df',
+    mutedColor: '#dcb994',
+    stampStock: '#5a202d',
+    envelopeBody: ['#551a27', '#380f18'],
+    envelopeFlap: ['#672231', '#471520'],
+    envelopeStroke: '#cba162',
+    envelopeLining: '#d6af70',
+    sealOuter: '#cfa15a',
+    sealInner: '#9b7130',
+    sealAccent: '#fff2cf',
+    animation: 'unseal-burgundy',
+    mark: 'M16 4l2.4 7.2L26 12l-6.2 4.5L22 24l-6-4.4L10 24l2.2-7.5L6 12l7.6-.8ZM7 27h18',
+    corner: 'M4 18V4h14M8 18V8h10M4 11h4M11 4v4',
+  },
+  {
+    id: 'minimal-white',
+    index: 6,
+    name: '极简纯白',
+    subtitle: '留白画廊与克制细线',
+    dark: false,
+    ink: '#2d3a45',
+    paper: '#ffffff',
+    paperAlt: '#f7f8fa',
+    trim: '#8f9ba6',
+    bodyColor: '#1c2329',
+    mutedColor: '#697580',
+    stampStock: '#f8f9fb',
+    envelopeBody: ['#ffffff', '#eef1f5'],
+    envelopeFlap: ['#ffffff', '#f4f6f9'],
+    envelopeStroke: '#b9c2cc',
+    envelopeLining: '#4b5a67',
+    sealOuter: '#3c4b58',
+    sealInner: '#24303a',
+    sealAccent: '#e2e8ef',
+    animation: 'unseal-minimal',
+    mark: 'M16 5v22M16 10l-6 6M16 15l6 6M11 27h10',
+    corner: 'M4 14V4h10',
+  },
+  {
+    id: 'pine-botanical',
+    index: 7,
+    name: '松枝与冬日植物',
+    subtitle: '植物标本纸与常青松针',
+    dark: false,
+    ink: '#255c46',
+    paper: '#f2f6ec',
+    paperAlt: '#e6eee0',
+    trim: '#a44b4f',
+    bodyColor: '#1d342a',
+    mutedColor: '#567262',
+    stampStock: '#fafcf6',
+    envelopeBody: ['#e7efe0', '#d1dfc7'],
+    envelopeFlap: ['#f2f7ec', '#dde9d4'],
+    envelopeStroke: '#6d947b',
+    envelopeLining: '#2e664f',
+    sealOuter: '#2d664f',
+    sealInner: '#1c4736',
+    sealAccent: '#dfebd4',
+    animation: 'unseal-botanical',
+    mark: 'M16 28V6M16 11c-5-2-8-1-9 2 4 1 7 0 9-2ZM16 16c5-2 8-1 9 2-4 1-7 0-9-2ZM16 21c-5-2-8-1-9 2 4 1 7 0 9-2ZM16 6l-2-2m2 2 2-2',
+    corner: 'M4 20c2-7 7-13 16-16M9 12c-1-3 0-6 3-7M14 9c3 1 5 0 6-3',
+  },
+  {
+    id: 'starry-moon',
+    index: 8,
+    name: '星空与月亮',
+    subtitle: '暮紫星幕与垂悬弯月',
+    dark: true,
+    ink: '#f3d89f',
+    paper: '#181633',
+    paperAlt: '#24204c',
+    trim: '#b29be6',
+    bodyColor: '#f3efff',
+    mutedColor: '#b7add8',
+    stampStock: '#26234e',
+    envelopeBody: ['#231f49', '#151230'],
+    envelopeFlap: ['#2e285d', '#1c183c'],
+    envelopeStroke: '#9b86d1',
+    envelopeLining: '#463b82',
+    sealOuter: '#b494e8',
+    sealInner: '#7858ad',
+    sealAccent: '#fff2cc',
+    animation: 'unseal-starry',
+    mark: 'M13 6a9.5 9.5 0 1 0 11 13 8 8 0 0 1-11-13ZM23 6v4m-2-2h4M25 14v3m-1.5-1.5h3M8 24v3m-1.5-1.5h3',
+    corner: 'M4 18a14 14 0 0 1 14-14M10 10v4m-2-2h4',
+  },
+  {
+    id: 'warm-fairytale',
+    index: 9,
+    name: '温暖童话插画',
+    subtitle: '蜜糖绘本与暖灯木屋',
+    dark: false,
+    ink: '#b8502e',
+    paper: '#fff6e6',
+    paperAlt: '#fde9cc',
+    trim: '#e08f3d',
+    bodyColor: '#3d291d',
+    mutedColor: '#876349',
+    stampStock: '#fffaf0',
+    envelopeBody: ['#fde7c4', '#f3cb96'],
+    envelopeFlap: ['#fff3dd', '#fadbb0'],
+    envelopeStroke: '#cf8043',
+    envelopeLining: '#d6683f',
+    sealOuter: '#cc4b33',
+    sealInner: '#98311f',
+    sealAccent: '#ffe2a6',
+    animation: 'unseal-fairytale',
+    mark: 'M5 17 16 7l11 10M8 15v12h16V15M14 27v-7h4v7M20 9V6h3v5M16 2v2',
+    corner: 'M4 14c3 0 3-4 6-4s3-4 6-4M8 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  },
+  {
+    id:'aurora-fjord', index:10, name:'极光海湾', subtitle:'翠绿极光与峡湾山影', dark:true,
+    ink:'#b4efde', paper:'#103340', paperAlt:'#1b4555', trim:'#70c6bd',
+    bodyColor:'#ebfffa', mutedColor:'#b7d6df', stampStock:'#193748',
+    envelopeBody:['#1b4555','#193748'], envelopeFlap:['#103340','#1b4555'],
+    envelopeStroke:'#70c6bd', envelopeLining:'#1d827a', sealOuter:'#1d827a', sealInner:'#135653', sealAccent:'#fff1d2',
+    animation:'unseal-night', mark:'M3 23L12 12L19 20L23 15L30 23ZM3 8Q10 1 17 7T29 5M7 27H24', corner:'M3 14Q6 6 14 3M5 19Q9 9 19 5',
+  },
+  {
+    id:'camellia-silk', index:11, name:'山茶花笺', subtitle:'淡粉花瓣与胭脂印', dark:false,
+    ink:'#8e3747', paper:'#fff6f1', paperAlt:'#f5e1dc', trim:'#b65669',
+    bodyColor:'#472329', mutedColor:'#815562', stampStock:'#ffeddf',
+    envelopeBody:['#f5e1dc','#ffeddf'], envelopeFlap:['#fff6f1','#f5e1dc'],
+    envelopeStroke:'#b65669', envelopeLining:'#b14458', sealOuter:'#b14458', sealInner:'#74213d', sealAccent:'#fff1d2',
+    animation:'unseal-handwritten', mark:'M16 12C9 1 24 1 17 12C28 4 32 19 20 17C31 23 18 31 16 20C12 32 1 23 12 17C0 20 3 6 16 12ZM16 13A3 3 0 1 0 16 19A3 3 0 1 0 16 13', corner:'M4 20Q5 6 19 4Q13 14 4 20ZM6 16L13 9',
+  },
+  {
+    id:'cocoa-check', index:12, name:'可可格纹', subtitle:'奶咖方格与瓷杯蒸汽', dark:false,
+    ink:'#704431', paper:'#fbf1dd', paperAlt:'#efddbd', trim:'#a3734c',
+    bodyColor:'#3d271f', mutedColor:'#80523a', stampStock:'#f7e4c4',
+    envelopeBody:['#efddbd','#f7e4c4'], envelopeFlap:['#fbf1dd','#efddbd'],
+    envelopeStroke:'#a3734c', envelopeLining:'#9d4e33', sealOuter:'#9d4e33', sealInner:'#753822', sealAccent:'#fff1d2',
+    animation:'unseal-kraft', mark:'M6 13H23V18Q23 24 14 24T6 18ZM23 14H26Q31 18 23 20M4 27H27M10 10Q7 7 11 4M16 10Q13 7 17 4', corner:'M4 5H20M5 4V20M4 9H16M9 4V16',
+  },
+  {
+    id:'cobalt-porcelain', index:13, name:'雪瓷蓝', subtitle:'青花波纹与雪中飞鸟', dark:false,
+    ink:'#224c85', paper:'#f8fbff', paperAlt:'#e1e9fa', trim:'#3c67a7',
+    bodyColor:'#142f58', mutedColor:'#496991', stampStock:'#ebf2ff',
+    envelopeBody:['#e1e9fa','#ebf2ff'], envelopeFlap:['#f8fbff','#e1e9fa'],
+    envelopeStroke:'#3c67a7', envelopeLining:'#315692', sealOuter:'#315692', sealInner:'#1b3666', sealAccent:'#fff1d2',
+    animation:'unseal-crystal', mark:'M3 19Q8 10 16 15Q21 7 29 9Q22 12 20 19L25 24L16 21L11 25L12 20ZM5 28Q10 25 15 28T25 28', corner:'M3 17A14 14 0 0 0 17 3M3 11A8 8 0 0 0 11 3',
+  },
+] as const
+
+const BY_ID = new Map<string, StationeryTheme>(STATIONERY_THEMES.map(t => [t.id, t]))
+
+export function isStationeryId(value: unknown): value is StationeryId {
+  return typeof value === 'string' && BY_ID.has(value)
+}
+
+export function stationeryByIndex(index: number): StationeryTheme {
+  return STATIONERY_THEMES[index] ?? STATIONERY_THEMES[0]
+}
+
+export function resolveStationery(paper?: string | null, ornamentId = 0): StationeryTheme {
+  if (paper && BY_ID.has(paper)) return BY_ID.get(paper)!
+  const fallbackIndex = Number.isInteger(ornamentId) && ornamentId >= 0 && ornamentId < 100
+    ? Math.floor(ornamentId / 10)
+    : 0
+  return STATIONERY_THEMES[fallbackIndex] ?? STATIONERY_THEMES[0]
+}

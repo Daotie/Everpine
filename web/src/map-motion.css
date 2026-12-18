@@ -1,0 +1,40 @@
+@keyframes map-rise {
+  from { opacity:0; translate:0 10px }
+}
+@keyframes map-unfold {
+  from { opacity:.3; scale:.97 }
+}
+@keyframes map-fill { from { scale:0 1 } }
+@keyframes map-breathe { 50% { opacity:.62 } }
+
+@media (prefers-reduced-motion:no-preference) {
+  .collective-page :is(.collective-bar,.collective-hud,.hud-details,.map-hint,.collective-zoom,.search-empty,.search-list button),
+  .village-shell :is(.v-nav,.v-banner,.v-hero,.v-list-bar,.v-grid .v-card,.create-card,.v-empty,.v-stage-head,.v-toolbar,.v-plaza-label,.v-zoom,.m-row:nth-child(-n+8)) {
+    animation:map-rise .34s cubic-bezier(.2,.8,.25,1) calc(var(--map-order,0) * 32ms) backwards;
+  }
+  .collective-page .hud-bar i { transform-origin:left; animation:map-fill .55s ease-out }
+  .collective-page .hud-toggle svg { transition:transform .28s ease }
+  .collective-page .collective-loading:not([role]) { animation:map-breathe 1.6s ease-in-out infinite }
+  .collective-page .collective-canvas,.village-shell .v-canvas-wrap,
+  .collective-page .col-poster-preview img,.village-shell .qr-img {
+    animation:map-unfold .46s ease-out;
+  }
+  .map-panel-enter-active { transition:opacity .24s ease, translate .32s cubic-bezier(.2,.8,.25,1) }
+  .map-panel-leave-active { transition:opacity .16s ease, translate .16s ease; pointer-events:none }
+  .map-panel-enter-from,.map-panel-leave-to { opacity:0; translate:0 9px }
+  :is(.collective-modal,.v-modal).map-panel-enter-from,
+  :is(.collective-modal,.v-modal).map-panel-leave-to { translate:none }
+  .map-panel-enter-active :is(.collective-modal-card,.qr-card,.card-head img) {
+    animation:map-unfold .29s ease-out;
+  }
+  :is(.collective-page,.village-shell) :is(button,input,select,textarea) {
+    transition:background-color .2s,border-color .2s,color .2s,box-shadow .2s,scale .16s;
+  }
+  :is(.collective-page,.village-shell) button:enabled:active { scale:.95 }
+  :is(.collective-page,.village-shell) :is(input,textarea,select):focus {
+    box-shadow:0 0 0 3px #ffd99340;
+  }
+  @media (hover:hover) {
+    :is(.collective-page,.village-shell) button:enabled:hover:not(:active) { scale:1.04 }
+  }
+}

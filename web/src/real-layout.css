@@ -1,0 +1,80 @@
+/* On the real tree, the invitation's height depends on the greeting and opening time. */
+.stage .real{text-shadow:0 1px 3px #061934af,0 2px 10px #06193496}
+.real .opening-time .when{white-space:nowrap}
+.real.long h1{text-wrap:balance}
+@media(min-width:761px) and (aspect-ratio > 9/10){
+  .real+.showcase:has(.pager) .tree-wrap{bottom:calc(2.6% + 54px)}
+  .real h1{font-size:clamp(31px,4.15vw,72px)}
+  .real.long h1{font-size:clamp(25px,2.65vw,46px)}
+  .real.long{margin-top:-4vh}
+  .real.long p{line-height:1.65}
+  .real .hero-actions button{white-space:nowrap}
+  .real .tools{
+    width:max-content;gap:clamp(16px,1.8vw,25px);margin-top:16px;padding:2px 18px;border-radius:24px;
+    background:#0b213a91;border:1px solid #fff6da4a;backdrop-filter:blur(4px)
+  }
+  .world:has(.real) .bottom button{
+    color:#fff9e9;background:#1028468c;padding:0 12px;border-radius:22px;
+    text-shadow:0 1px 2px #08182a;border:1px solid #fff6da52
+  }
+}
+@media(min-width:761px) and (max-width:960px) and (aspect-ratio > 9/10){
+  .real .opening-time .stamp{font-size:13px;gap:6px}
+}
+@media(max-width:760px),(max-aspect-ratio:9/10){
+  .world:has(.real){
+    --inset-b:max(7px,1.2svh,env(safe-area-inset-bottom,0px));
+    --row-h:clamp(43px,6svh,58px);
+    --spacing:clamp(6px,1.3svh,14px);
+    --cta-b:calc(var(--inset-b) + 34px + var(--spacing));
+    height:auto;min-height:max(100svh,568px);
+  }
+  .stage:has(.real){
+    position:relative;display:grid;align-items:stretch;
+    grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(195px,1fr);
+    padding-block:max(54px,8.5svh,calc(46px + env(safe-area-inset-top,0px))) calc(var(--cta-b) + var(--row-h) + var(--spacing));
+    height:auto;min-height:max(100svh,568px);gap:var(--spacing);
+  }
+  .stage .intro.real{position:static;translate:none;text-align:center;width:94%;justify-self:center}
+  .stage .real h1{margin:5px auto 7px;text-wrap:balance}
+  .world:has(.real)>.sky:after{
+    content:'';position:absolute;inset:0;
+    background:linear-gradient(180deg,#06193250 12%,#06193228 23%,transparent 36%);pointer-events:none
+  }
+  .stage .real p{text-wrap:pretty}
+  .stage .real.long p{max-width:39em;margin-inline:auto}
+  .real .hero-actions{
+    position:absolute;top:auto;bottom:var(--cta-b);width:100%;height:var(--row-h);
+  }
+  .real .hero-actions button{height:var(--row-h);min-height:0;white-space:nowrap}
+  .stage .real .tools{
+    position:absolute;top:auto;bottom:var(--inset-b);height:34px;gap:clamp(12px,4vw,21px);
+    padding:0;background:none;left:50%;translate:-50%;
+  }
+  .stage .real .tools button{height:34px;padding:0}
+  .world:has(.real) .bottom{bottom:var(--inset-b);height:34px;justify-content:center}
+  .world:has(.real .tools) .bottom{left:3%;right:auto}
+  .world:has(.real .tools) .bottom button{width:33px;height:34px;font-size:0;gap:0}
+  .stage .real+.showcase{
+    container-type:size;flex-direction:column;gap:var(--spacing);height:auto;min-height:0;
+    --paging:0px;
+  }
+  .stage .real+.showcase:has(.pager){--paging:calc(40px + var(--spacing))}
+  .stage .real+.showcase .tree-wrap{
+    position:relative;flex:none;bottom:auto;
+    width:min(96%,47svh,calc((100cqh - var(--paging))*56 / 65));
+  }
+  .stage .real+.showcase .pager{position:static;flex:none;height:40px}
+}
+@media(max-width:760px) and (max-height:670px){
+  .stage .real.long h1{font-size:18px;line-height:1.15;margin:4px auto}
+  .stage .real.long p{font-size:12px;line-height:1.45}
+  .stage .real .opening-time .till{font-size:11px;margin-top:1px}
+  .stage .real .opening-time time{font-size:14px}
+  .stage .real .opening-time .stamp{margin-top:4px;line-height:1.4}
+}
+@media(max-width:760px) and (max-height:600px){
+  .world:has(.real){--inset-b:max(4px,env(safe-area-inset-bottom,0px));--spacing:6px}
+  .stage:has(.real){padding-top:max(51px,calc(42px + env(safe-area-inset-top,0px)))}
+  .stage .real.long h1{margin:3px auto}
+}

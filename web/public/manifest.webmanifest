@@ -1,0 +1,25 @@
+{
+  "name": "冬枝 Everpine",
+  "short_name": "冬枝",
+  "description": "A little warmth, privately shared. 互动圣诞树、私密端到端加密祝福、冬日小镇与长期纪念空间。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c1e3a",
+  "theme_color": "#0c1e3a",
+  "icons": [
+    {
+      "src": "/pine-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pine-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

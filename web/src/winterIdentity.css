@@ -1,0 +1,29 @@
+.identity-area{min-width:0;overflow-wrap:anywhere}
+.identity-area .access-status.caution{border-color:#c58927;color:#77500f}
+.identity-area .access-status.missing{border-color:#bd5449;color:#90372b}
+.identity-area .access-status p{font-size:13px;margin:4px 0 0;color:inherit}
+.identity-area .access-status button{font-size:inherit;min-height:36px;margin-left:4px}
+.identity-area h3[tabindex]{scroll-margin-top:18px}
+.identity-area .home-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 18px}
+.identity-area .home-grid button,.identity-area .way{display:flex;justify-content:flex-start;align-items:center;gap:9px;min-height:44px;background:rgba(255,255,255,.52);color:#244b48;border:1px solid #3b675f38;border-radius:28px;padding:10px 15px;font-size:14px;font-weight:550;transition:background .22s ease,transform .22s ease}
+.identity-area .way{width:100%;margin-top:9px;text-align:left}
+.identity-area .way[aria-expanded=true]{background:#e2efe9;color:#164639;border-color:#42735e70}
+.identity-area .way svg:last-child{margin-left:auto;transition:transform .28s}
+.identity-area .way[aria-expanded=true] svg:last-child{transform:rotate(90deg)}
+.identity-area .way svg,.identity-area .home-grid svg{width:17px;height:17px;flex-shrink:0}
+.identity-area .list>div{gap:9px}
+.identity-area .list>.tree-line .row span{line-height:1.55}
+.identity-area .list>.tree-line .link{flex:none;min-height:44px;font-size:13px}
+.identity-area .tree-line .pin{color:#2a6655;font-weight:bold;border-radius:22px;gap:4px;padding-inline:5px;-webkit-tap-highlight-color:transparent}
+.identity-area .tree-line .pin[aria-pressed=true]{background:#dfede6}
+.identity-area .tree-line .pin svg{width:14px;height:14px}
+.identity-area .home-grid button:last-child:nth-child(odd){grid-column:1/-1}
+.identity-area .identity-expand{margin:10px 0 18px;border-radius:22px;padding:3px 14px 13px;background:#e4ede65c;border:1px solid #3853471f;animation:unfold-identity .32s ease-out}
+.identity-area .identity-expand button{border-radius:26px}
+.identity-area :is(h3,.identity-expand p){text-wrap:pretty}
+.identity-area .home-grid button:active,.identity-area .way:active{transform:scale(.97)}
+.identity-area .access-status{border-left:3px solid #76a593;padding:0 12px;color:#24534a;font-size:13px}
+@media(hover:hover){.identity-area :is(.way,.home-grid button):hover{background:#e4efe9;transform:translateY(-1px)}}
+@keyframes unfold-identity{from{opacity:0;transform:translateY(-6px)}}
+@media(max-width:425px){.identity-area .home-grid button{font-size:13px;gap:6px;padding:9px 10px}.identity-area .identity-expand{padding-inline:10px}.identity-area .list>.tree-line .row{gap:5px}}
+@media(prefers-reduced-motion:reduce){.identity-area .identity-expand{animation:none}.identity-area :is(.way,.home-grid button){transition:none}}

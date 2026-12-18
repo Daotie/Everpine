@@ -1,0 +1,530 @@
+/*
+ * Everpine 10-Theme Stationery System
+ * Each theme defines distinct paper texture, border craft, decorative corners,
+ * font pairing, ink contrast, ruling geometry, and unsealing choreography.
+ */
+.letter.stationery {
+  --printed: var(--ep-ink);
+  --stripe: var(--ep-trim);
+  --stock: var(--ep-sheet);
+  --stock-alt: var(--ep-sheet-alt, var(--ep-sheet));
+  --stamp-stock: var(--ep-stamp-stock, #fffdf4);
+  --text: var(--ep-body, #243039);
+  --ruling: color-mix(in srgb, var(--printed) 16%, transparent);
+  --step: 34px;
+  --size: 17px;
+  --body-font: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  --head-font: var(--serif);
+  --body-track: .02em;
+  --minimum: 3;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  padding: 20px 28px 30px;
+  text-align: start;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--printed) 26%, var(--stock));
+  border-radius: 10px;
+  background-color: var(--stock);
+  box-shadow: 0 6px 22px #10203212, inset 0 1px 2px #fff4;
+}
+
+.letter.stationery .corner-ornament {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  color: color-mix(in srgb, var(--printed) 42%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+.letter.stationery .corner-ornament.tl { top: 6px; left: 6px; }
+.letter.stationery .corner-ornament.br { bottom: 10px; right: 6px; transform: rotate(180deg); }
+
+/* 1. Classic Christmas */
+.letter.theme-classic-christmas {
+  --body-font: "Songti SC", "STSong", Georgia, serif;
+  border: 2px double color-mix(in srgb, var(--printed) 46%, var(--stock));
+  background-image:
+    radial-gradient(circle at 6% 4%, #fff8, transparent 48%),
+    radial-gradient(#6e48230d .6px, transparent .9px);
+  background-size: auto, 5px 5px;
+}
+.letter.theme-classic-christmas::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 6px;
+  background: repeating-linear-gradient(-55deg,
+    var(--printed) 0 11px, transparent 11px 17px,
+    var(--stripe) 17px 28px, transparent 28px 34px);
+  opacity: .72;
+  pointer-events: none;
+}
+
+/* 2. Warm Handwritten */
+.letter.theme-warm-handwritten {
+  --body-font: "Kaiti SC", "STKaiti", "KaiTi", "BiauKai", Georgia, serif;
+  --head-font: "Kaiti SC", "STKaiti", "KaiTi", var(--serif);
+  --size: 18px;
+  --step: 36px;
+  --body-track: .04em;
+  border: 1px solid #d9cab3;
+  box-shadow: inset 26px 0 0 -24px color-mix(in srgb, var(--stripe) 34%, transparent), 0 5px 18px #5d452812;
+  background-image:
+    linear-gradient(90deg, transparent 22px, color-mix(in srgb, var(--stripe) 26%, transparent) 22px 23px, transparent 23px),
+    radial-gradient(#7d613a0a .5px, transparent .8px);
+  background-size: 100% 100%, 6px 6px;
+  padding-left: 34px;
+}
+.letter.theme-warm-handwritten::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px dashed color-mix(in srgb, var(--printed) 22%, transparent);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+/* 3. Deep Winter Night */
+.letter.theme-deep-winter-night {
+  --body-font: "Songti SC", "STSong", "PingFang SC", serif;
+  --body-track: .035em;
+  --ruling: color-mix(in srgb, var(--printed) 16%, transparent);
+  color-scheme: dark;
+  border: 1px solid color-mix(in srgb, var(--printed) 42%, transparent);
+  background-image:
+    radial-gradient(circle at 86% 12%, #4a78b030, transparent 42%),
+    radial-gradient(#fff6d455 1px, transparent 1.2px),
+    radial-gradient(#b7d7ff40 .8px, transparent 1.1px),
+    linear-gradient(168deg, var(--stock), var(--stock-alt));
+  background-size: 100% 100%, 54px 54px, 37px 37px, 100% 100%;
+  background-position: 0 0, 12px 8px, 29px 21px, 0 0;
+  box-shadow: 0 10px 30px #06102266, inset 0 0 0 4px #0e1e36, inset 0 0 0 5px color-mix(in srgb, var(--printed) 28%, transparent);
+}
+
+/* 4. Vintage Kraft */
+.letter.theme-vintage-kraft {
+  --body-font: "FangSong", "STFangsong", "Songti SC", "Courier New", serif;
+  --head-font: "FangSong", "STFangsong", var(--serif);
+  --size: 17.5px;
+  --body-track: .03em;
+  border: 2px solid #9f7546;
+  border-radius: 4px;
+  background-image:
+    radial-gradient(ellipse at center, transparent 58%, #8f623326 100%),
+    radial-gradient(#53331518 .8px, transparent 1.1px),
+    radial-gradient(#fff4de1f .7px, transparent 1px);
+  background-size: 100% 100%, 7px 6px, 11px 9px;
+  box-shadow: inset 0 0 0 4px #e9d6b8, inset 0 0 0 5px #8e61384d, 0 6px 18px #3c261224;
+}
+.letter.theme-vintage-kraft::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, #7c4727 0 8px, transparent 8px 14px);
+  opacity: .55;
+  pointer-events: none;
+}
+
+/* 5. Snowflake Crystal */
+.letter.theme-snowflake-crystal {
+  --body-font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --size: 16.5px;
+  --step: 35px;
+  --body-track: .025em;
+  border: 1.5px solid #97c3df;
+  border-radius: 12px;
+  background-image:
+    radial-gradient(circle at 12% 0%, #ffffffc8, transparent 45%),
+    radial-gradient(color-mix(in srgb, var(--printed) 16%, transparent) 1px, transparent 1.1px),
+    linear-gradient(180deg, var(--stock), var(--stock-alt));
+  background-size: 100% 100%, 18px 18px, 100% 100%;
+  box-shadow: inset 0 0 0 4px #f7fbff, inset 0 0 0 5px #8bbad866, 0 6px 20px #1e567b14;
+}
+
+/* 6. Burgundy & Champagne Gold */
+.letter.theme-burgundy-champagne {
+  --body-font: "Songti SC", "STSong", Georgia, serif;
+  --head-font: "Songti SC", "STSong", Georgia, serif;
+  --size: 17px;
+  --step: 36px;
+  --body-track: .045em;
+  --ruling: color-mix(in srgb, var(--printed) 18%, transparent);
+  color-scheme: dark;
+  border: 1.5px solid #caa05f;
+  border-radius: 6px;
+  background-image:
+    radial-gradient(circle at 50% 0%, #7d2c3f44, transparent 54%),
+    repeating-linear-gradient(45deg, #ffffff05 0 2px, transparent 2px 14px),
+    linear-gradient(160deg, var(--stock), var(--stock-alt));
+  box-shadow: inset 0 0 0 5px var(--stock), inset 0 0 0 6px #d7b17266, 0 10px 30px #22060c66;
+}
+.letter.theme-burgundy-champagne::after {
+  content: '';
+  position: absolute;
+  inset: auto 18px 10px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e4c18480, transparent);
+  pointer-events: none;
+}
+
+/* 7. Minimal White */
+.letter.theme-minimal-white {
+  --body-font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --head-font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --size: 16.5px;
+  --step: 33px;
+  --body-track: .015em;
+  border: 1px solid #d9dfe6;
+  border-radius: 4px;
+  background-image: none;
+  box-shadow: 0 2px 12px #1020300a;
+}
+
+/* 8. Pine & Winter Botanical */
+.letter.theme-pine-botanical {
+  --body-font: "FangSong", "STFangsong", "Songti SC", Georgia, serif;
+  --head-font: "Songti SC", "STSong", Georgia, serif;
+  --size: 17.5px;
+  --step: 35px;
+  --body-track: .025em;
+  border: 1.5px solid #4c7c65;
+  border-radius: 8px;
+  background-image:
+    radial-gradient(circle at 92% 96%, #31694f14, transparent 42%),
+    radial-gradient(#2d543c0c .6px, transparent .9px),
+    linear-gradient(175deg, var(--stock), var(--stock-alt));
+  background-size: 100% 100%, 8px 8px, 100% 100%;
+  box-shadow: inset 0 0 0 4px #f2f6ec, inset 0 0 0 5px #3b6f5740, 0 5px 18px #173a2914;
+}
+.letter.theme-pine-botanical::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: linear-gradient(90deg, #255c46, #65967a 55%, #a44b4f);
+  opacity: .55;
+  pointer-events: none;
+}
+
+/* 9. Starry Night & Moon */
+.letter.theme-starry-moon {
+  --body-font: "Kaiti SC", "STKaiti", "Songti SC", Georgia, serif;
+  --head-font: "Kaiti SC", "STKaiti", var(--serif);
+  --size: 17.5px;
+  --step: 36px;
+  --body-track: .04em;
+  --ruling: color-mix(in srgb, var(--printed) 15%, transparent);
+  color-scheme: dark;
+  border: 1px solid #8a79c4;
+  border-radius: 14px;
+  background-image:
+    radial-gradient(circle at 18% 12%, #f4dc9e24, transparent 34%),
+    radial-gradient(#fff2c666 1.1px, transparent 1.4px),
+    radial-gradient(#d3c4ff4d .8px, transparent 1.1px),
+    linear-gradient(170deg, var(--stock), var(--stock-alt));
+  background-size: 100% 100%, 62px 48px, 39px 43px, 100% 100%;
+  background-position: 0 0, 8px 14px, 24px 6px, 0 0;
+  box-shadow: 0 12px 32px #0b092070, inset 0 0 0 1px #c3b0f533;
+}
+
+/* 10. Warm Fairytale Illustration */
+.letter.theme-warm-fairytale {
+  --body-font: "PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei", sans-serif;
+  --head-font: Brush, var(--serif);
+  --size: 16.5px;
+  --step: 34px;
+  --body-track: .03em;
+  border: 2px dashed #da8a4f;
+  border-radius: 16px;
+  background-image:
+    radial-gradient(circle at 92% 10%, #ffd58b45, transparent 40%),
+    radial-gradient(circle at 8% 92%, #f7b88833, transparent 42%),
+    linear-gradient(180deg, var(--stock), var(--stock-alt));
+  box-shadow: 0 6px 20px #9e531e18, inset 0 0 0 4px #fff8ec;
+}
+.letter.theme-warm-fairytale::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, #d87b44 0 10px, #f6c478 10px 20px, #5c8a66 20px 30px);
+  opacity: .6;
+  pointer-events: none;
+}
+
+/* Dim-light eye-care override (preserves dark themes gently, dims light themes) */
+.letter.stationery.paper-dim:not(.theme-dark) {
+  --printed: color-mix(in srgb, var(--ep-ink) 35%, #ffe7c2);
+  --stripe: color-mix(in srgb, var(--ep-trim) 55%, #fff3de);
+  --stock: color-mix(in srgb, var(--ep-ink) 14%, #1c2429);
+  --stock-alt: color-mix(in srgb, var(--ep-ink) 18%, #182026);
+  --text: #e8e5d7;
+  --stamp-stock: #c7c3b5;
+  color-scheme: dark;
+  background-image: radial-gradient(#e4d8c00a .6px, transparent .9px);
+  background-size: 5px 6px;
+  box-shadow: inset 0 1px 1px #fff1;
+}
+.letter.stationery.paper-dim.theme-dark {
+  filter: brightness(.92) contrast(.96);
+}
+
+.letter.stationery.paper-large {
+  --step: 42px;
+  --size: 21px;
+}
+
+.stationery .stationery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ruling);
+}
+
+.stationery .stationery-sender {
+  min-width: 0;
+}
+
+.stationery .stationery-badge {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 11px;
+  letter-spacing: .12em;
+  color: var(--ep-muted, var(--printed));
+  opacity: .88;
+}
+
+.letter.stationery h3 {
+  margin: 0;
+  min-width: 0;
+  font: 700 22px/1.35 var(--head-font);
+  letter-spacing: .035em;
+  overflow-wrap: anywhere;
+}
+
+.letter.theme-warm-fairytale h3 {
+  font-weight: 400;
+  font-size: 26px;
+}
+
+.letter.stationery h3 > span {
+  display: block;
+  margin-bottom: 4px;
+  font: 600 12px/1.4 "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: var(--printed);
+  letter-spacing: .2em;
+}
+
+.stationery .postage {
+  position: relative;
+  flex: none;
+  width: min(122px, 39%);
+  aspect-ratio: 122/73;
+  pointer-events: none;
+  user-select: none;
+}
+
+.stationery .stamp {
+  position: absolute;
+  display: block;
+  margin: 0;
+  color: var(--printed);
+  right: 1%;
+  top: 4%;
+  width: 46%;
+  aspect-ratio: 56/64;
+  rotate: 6deg;
+  filter: drop-shadow(0 1px 1.5px #12182040);
+}
+
+.stationery .postage svg {
+  display: block;
+  width: 100%;
+}
+
+.letter.stationery .stamp i {
+  position: absolute;
+  width: 73%;
+  left: 13.5%;
+  top: 13%;
+  margin: 0;
+  rotate: -6deg;
+  filter: drop-shadow(0 1px 1px #1f2d3726);
+}
+
+.stationery .postage .postmark {
+  position: absolute;
+  width: 72%;
+  color: var(--printed);
+  top: 18%;
+  left: 0;
+  rotate: -11deg;
+  opacity: .78;
+}
+
+/* Body prose: continuous natural reading flow in Reader (no cramped fixed card height!) */
+.letter.stationery .prose {
+  margin: 12px auto 0;
+  max-width: 66ch;
+  width: 100%;
+  min-height: calc(var(--step) * var(--minimum));
+  max-height: none;
+  overflow: visible;
+  padding-inline-end: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  tab-size: 4;
+  font-family: var(--body-font);
+  font-size: var(--size);
+  line-height: var(--step);
+  letter-spacing: var(--body-track);
+  text-align: start;
+  contain: layout style;
+}
+
+/* Theme-specific ruling treatments (skipped automatically on ultra-long text > 12k chars for 60fps scroll) */
+.letter.theme-classic-christmas .prose:not(.prose-long),
+.letter.theme-warm-handwritten .prose:not(.prose-long),
+.letter.theme-pine-botanical .prose:not(.prose-long) {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--step) - 1px),
+    var(--ruling) calc(var(--step) - 1px) var(--step)
+  ) local;
+}
+
+.letter.theme-vintage-kraft .prose:not(.prose-long),
+.letter.theme-warm-fairytale .prose:not(.prose-long) {
+  background-image: radial-gradient(circle at 3px calc(var(--step) - 2px), color-mix(in srgb, var(--printed) 30%, transparent) .95px, transparent 1.25px);
+  background-size: 10px var(--step);
+  background-position: 0 0;
+}
+
+.letter.stationery .prose:focus-visible {
+  outline: 2px solid var(--printed);
+  outline-offset: 4px;
+}
+
+/* Preview mode inside Composer keeps a compact scrollable box so the modal stays tidy */
+.letter.stationery.paper-preview {
+  --size: 15.5px;
+  --step: 30px;
+  --minimum: 2;
+  padding: 13px 18px 22px;
+}
+.letter.stationery.paper-preview .prose {
+  max-height: min(28dvh, 240px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ruling) transparent;
+}
+.stationery.paper-preview .postage { width: min(100px, 36%); }
+.letter.stationery.paper-preview h3 { font-size: 18px; }
+.letter.stationery.paper-preview .stationery-badge { display: none; }
+
+/* 10 Distinct Unsealing Animations (triggered inside .unsealed Reader) */
+@keyframes unseal-classic-kf {
+  from { opacity: .1; transform: perspective(700px) rotateX(-38deg) translateY(18px) scale(.94); }
+  to { opacity: 1; transform: perspective(700px) rotateX(0) translateY(0) scale(1); }
+}
+@keyframes unseal-handwritten-kf {
+  from { opacity: 0; transform: translateY(26px) rotate(-1.5deg); }
+  to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+@keyframes unseal-night-kf {
+  from { opacity: 0; transform: scale(.93); filter: brightness(.7); }
+  to { opacity: 1; transform: scale(1); filter: brightness(1); }
+}
+@keyframes unseal-kraft-kf {
+  from { opacity: .15; transform: scaleY(.82) translateY(14px); }
+  to { opacity: 1; transform: scaleY(1) translateY(0); }
+}
+@keyframes unseal-crystal-kf {
+  from { opacity: 0; transform: scale(.92); filter: blur(3px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes unseal-burgundy-kf {
+  from { opacity: 0; transform: perspective(800px) rotateY(-12deg) translateY(16px) scale(.95); }
+  to { opacity: 1; transform: perspective(800px) rotateY(0) translateY(0) scale(1); }
+}
+@keyframes unseal-minimal-kf {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes unseal-botanical-kf {
+  from { opacity: 0; transform: perspective(760px) rotateX(18deg) scale(.95); }
+  to { opacity: 1; transform: perspective(760px) rotateX(0) scale(1); }
+}
+@keyframes unseal-starry-kf {
+  from { opacity: 0; transform: translateY(-14px) scale(.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes unseal-fairytale-kf {
+  0% { opacity: 0; transform: scale(.88) rotate(-2deg); }
+  65% { opacity: 1; transform: scale(1.02) rotate(.8deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+.unsealed .letter.unseal-classic { transform-origin: 50% 0; animation: unseal-classic-kf .56s cubic-bezier(.13,.78,.34,1) both; }
+.unsealed .letter.unseal-handwritten { animation: unseal-handwritten-kf .52s cubic-bezier(.2,.8,.3,1) both; }
+.unsealed .letter.unseal-night { animation: unseal-night-kf .6s ease-out both; }
+.unsealed .letter.unseal-kraft { transform-origin: 50% 0; animation: unseal-kraft-kf .5s cubic-bezier(.22,.82,.36,1) both; }
+.unsealed .letter.unseal-crystal { animation: unseal-crystal-kf .54s ease-out both; }
+.unsealed .letter.unseal-burgundy { transform-origin: 50% 40%; animation: unseal-burgundy-kf .62s cubic-bezier(.16,.84,.3,1) both; }
+.unsealed .letter.unseal-minimal { animation: unseal-minimal-kf .38s ease-out both; }
+.unsealed .letter.unseal-botanical { transform-origin: 50% 100%; animation: unseal-botanical-kf .56s cubic-bezier(.18,.78,.32,1) both; }
+.unsealed .letter.unseal-starry { animation: unseal-starry-kf .58s cubic-bezier(.16,.84,.34,1) both; }
+.unsealed .letter.unseal-fairytale { animation: unseal-fairytale-kf .56s cubic-bezier(.22,.9,.32,1.15) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .unsealed .letter.stationery,
+  .unsealed .letter.stationery i,
+  .unsealed .letter.stationery .prose {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 470px), (max-height: 650px) {
+  .letter.stationery {
+    padding: 14px 16px 22px;
+  }
+  .letter.theme-warm-handwritten {
+    padding-left: 26px;
+  }
+  .stationery .stationery-head {
+    padding-bottom: 8px;
+    gap: 8px;
+  }
+  .letter.stationery h3 {
+    font-size: 18px;
+  }
+  .stationery .postage {
+    width: min(104px, 38%);
+  }
+}
+
+@media (max-height: 650px), (max-width: 350px) {
+  .letter.stationery {
+    --minimum: 2;
+    padding: 11px 13px 18px;
+  }
+  .letter.stationery.paper-preview .prose {
+    max-height: 22dvh;
+  }
+  .letter.stationery .postage {
+    width: min(88px, 36%);
+  }
+}
+
+.letter.theme-aurora-fjord{background:radial-gradient(ellipse at 68% -12%,#69ffcf42,transparent 50%),linear-gradient(128deg,#102c3b,#164655 47%,#112b42)}
+.letter.theme-camellia-silk{background:radial-gradient(ellipse at 100% 80%,#be365e20,transparent 36%),radial-gradient(ellipse at 0% 10%,#ffb4a048,transparent 44%),#fff6f1}
+.letter.theme-cocoa-check{background:linear-gradient(90deg,#975b240c 1px,transparent 1px),linear-gradient(#975b240c 1px,transparent 1px),#fbf1dd;background-size:18px 18px}
+.letter.theme-cobalt-porcelain{background:radial-gradient(ellipse at 50% 120%,#4e81c91c,transparent 55%),#f8fbff;border-inline:4px double #708dbf}
+.letter.theme-cobalt-porcelain h3{border-bottom:3px double #3c67a761;padding-bottom:.5em}

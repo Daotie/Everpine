@@ -1,0 +1,47 @@
+dialog.ep-confirm {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(420px, 92vw);
+  height: fit-content;
+  max-height: 88dvh;
+  overflow: auto;
+  margin: auto;
+  padding: clamp(20px, 5vw, 30px);
+  border-radius: 24px;
+  color: var(--ep-cream, #fffaed);
+  border: 1px solid var(--ep-rim, #fff4da52);
+  background: radial-gradient(ellipse at 85% 0%, #45618370, transparent 70%), #0b203bec;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 80px #020d2360, inset 0 1px 0 #ffffff18;
+  font: 15px/1.8 var(--sans, system-ui);
+  text-align: left;
+}
+dialog.ep-confirm::backdrop { background: #04112682; backdrop-filter: blur(4px) }
+dialog.ep-confirm h2 { margin: 0; font: 600 21px/1.5 var(--sans, system-ui); color: var(--ep-gold, #ffda99) }
+dialog.ep-confirm p { color: inherit; margin: 14px 0 24px; overflow-wrap: anywhere; white-space: pre-line }
+dialog.ep-confirm > div { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end }
+dialog.ep-confirm button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--ep-rim, #fff4da52);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: var(--ep-glass, #091b388f);
+  transition: background .2s, transform .2s;
+}
+dialog.ep-confirm .ep-accept { color: var(--ep-gold, #ffda99); background: #ffda9926; border-color: #ffda9990 }
+dialog.ep-confirm button:hover { background: #ffffff2a; transform: translateY(-2px) }
+dialog.ep-confirm button:active { transform: scale(.96) }
+dialog.ep-confirm button:focus-visible { outline: 2px solid var(--ep-gold, #ffda99); outline-offset: 3px }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ep-confirm[open] { animation: ep-confirm-in .28s ease-out }
+  dialog.ep-confirm[open]::backdrop { animation: ep-confirm-dim .22s ease-out }
+}
+@keyframes ep-confirm-in { from { opacity: 0; transform: translateY(12px) scale(.96) } }
+@keyframes ep-confirm-dim { from { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) {
+  dialog.ep-confirm[open], dialog.ep-confirm button { animation: none; transition: none; transform: none }
+}

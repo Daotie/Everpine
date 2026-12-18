@@ -1,0 +1,385 @@
+.ops-shell {
+  --ops-bg: #f4f6f9;
+  --ops-surface: #ffffff;
+  --ops-surface-alt: #f8fafc;
+  --ops-border: #e2e8f0;
+  --ops-text: #0f172a;
+  --ops-muted: #506078;
+  --ops-accent: #24476e;
+  --ops-accent-soft: #e6effc;
+  --ops-danger: #dc2626;
+  --ops-warn: #934a08;
+  --ops-ok: #12723a;
+  min-height: 100dvh;
+  background: var(--ops-bg);
+  color: var(--ops-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.ops-shell.dark {
+  --ops-bg: #071836;
+  --ops-surface: #0e2442;
+  --ops-surface-alt: #1a3454;
+  --ops-border: #38506d;
+  --ops-text: var(--ep-cream);
+  --ops-muted: #b4c6de;
+  --ops-accent: var(--ep-gold);
+  --ops-accent-soft: #483f34;
+  --ops-danger: #f87171;
+  --ops-warn: #fbbf24;
+  --ops-ok: #4ade80;
+}
+
+.ops-login-wrap {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.ops-login-card {
+  width: min(400px, 100%);
+  padding: 28px;
+  border-radius: 14px;
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-border);
+  box-shadow: 0 12px 40px #00000014;
+}
+
+.ops-login-card h1 {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
+  margin: 6px 0 4px;
+  color: var(--ops-text);
+}
+
+.ops-login-card p {
+  color: var(--ops-muted);
+  font-size: 13px;
+  margin: 0 0 18px;
+}
+
+.ops-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.ops-nav {
+  background: var(--ops-surface);
+  border-right: 1px solid var(--ops-border);
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ops-brand {
+  padding: 6px 10px 16px;
+  border-bottom: 1px solid var(--ops-border);
+  margin-bottom: 8px;
+}
+.ops-brand small {
+  display: block;
+  font-size: 10px;
+  letter-spacing: .16em;
+  color: var(--ops-accent);
+  font-weight: 700;
+}
+.ops-brand strong {
+  display: block;
+  font-size: 16px;
+  margin-top: 3px;
+}
+
+.ops-nav button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--ops-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  gap: 9px;
+}
+.ops-nav button:hover { background: var(--ops-surface-alt); color: var(--ops-text); }
+.ops-nav button[aria-current="page"] {
+  background: var(--ops-accent-soft);
+  color: var(--ops-accent);
+  font-weight: 600;
+}
+.ops-nav .ops-nav-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--ops-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ops-main {
+  padding: 22px 26px 40px;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.ops-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.ops-topbar h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+.ops-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ops-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ops-border);
+  background: var(--ops-surface);
+  color: var(--ops-text);
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+}
+.ops-btn:hover { background: var(--ops-surface-alt); }
+.ops-btn.primary {
+  background: var(--ops-accent);
+  color: #ffffff;
+  border-color: transparent;
+}
+.ops-btn.danger {
+  color: var(--ops-danger);
+  border-color: color-mix(in srgb, var(--ops-danger) 40%, var(--ops-border));
+}
+.ops-btn svg.lucide { width: 15px; height: 15px; }
+
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.ops-card {
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-border);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.ops-card h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ops-text);
+}
+.ops-kpi-label {
+  font-size: 12px;
+  color: var(--ops-muted);
+}
+.ops-kpi-value {
+  font-size: 26px;
+  font-weight: 700;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ops-kpi-sub {
+  font-size: 12px;
+  color: var(--ops-muted);
+}
+
+.ops-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ops-badge.ok { background: #16a34a22; color: var(--ops-ok); }
+.ops-badge.warn { background: #d9770622; color: var(--ops-warn); }
+.ops-badge.danger { background: #dc262622; color: var(--ops-danger); }
+.ops-badge.neutral { background: var(--ops-surface-alt); color: var(--ops-muted); }
+
+.ops-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ops-table th, .ops-table td {
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--ops-border);
+  vertical-align: middle;
+}
+.ops-table th {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--ops-muted);
+  background: var(--ops-surface-alt);
+}
+
+.ops-chart {
+  width: 100%;
+  height: 140px;
+  display: block;
+}
+
+.ops-field {
+  display: block;
+  margin-bottom: 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ops-field input, .ops-field select, .ops-field textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ops-border);
+  background: var(--ops-surface-alt);
+  color: var(--ops-text);
+  font: inherit;
+}
+
+.ops-alert-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--ops-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--ops-danger) 10%, var(--ops-surface));
+  color: var(--ops-danger);
+}
+.ops-info-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--ops-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--ops-accent) 10%, var(--ops-surface));
+  color: var(--ops-text);
+}
+
+.ops-log {
+  background: #0f172a;
+  color: #cbd5e1;
+  padding: 12px;
+  border-radius: 8px;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ops-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px,100%), 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 860px) {
+  .ops-layout { grid-template-columns: minmax(0,1fr); grid-template-rows:auto 1fr; }
+  .ops-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--ops-border);
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 10px;
+  }
+  .ops-brand { width: 100%; border-bottom: 0; padding: 4px 6px; margin: 0; }
+  .ops-nav button { width: auto; padding: 7px 10px; }
+  .ops-nav .ops-nav-footer { width: 100%; flex-direction: row; padding-top: 8px; }
+  .ops-main { padding: 14px; }
+}
+.ops-shell button, .ops-shell input, .ops-shell select { font-family:inherit; }
+.ops-shell dialog { color:inherit; margin:auto; }
+.ops-shell dialog::backdrop { background:#04101f99; }
+.ops-shell .ops-card { min-width:0; border-radius:8px; overflow-wrap:anywhere; }
+.ops-shell .ops-table-wrap { overflow-x:auto; }
+.ops-shell .ops-kpi-value { font-variant-numeric:tabular-nums; }
+.ops-shell .ops-nav svg { width:16px; height:16px; flex:none; }
+.ops-shell.dark .ops-btn.primary { color:#081c23; }
+.ops-shell :focus-visible { outline:2px solid var(--ops-accent); outline-offset:3px; }
+@media(max-width:620px) {
+  .ops-shell .ops-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px; padding:10px 12px; }
+  .ops-shell .ops-brand, .ops-shell .ops-nav-footer { grid-column:1/-1; }
+  .ops-shell .ops-nav button { white-space:normal; padding:6px; min-height:38px; font-size:13px; }
+  .ops-shell .ops-nav-footer { flex-wrap:wrap; }
+  .ops-shell .ops-field :is(input,select) { font-size:16px; }
+  .ops-shell .ops-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .ops-shell .ops-card { padding:12px; }
+  .ops-shell .ops-kpi-value { font-size:20px; }
+  .ops-shell .ops-topbar h2 { font-size:18px; }
+}
+
+/* Keep the live dashboard still on background polls. Only explicit loads show a progress line. */
+.ops-main { position:relative; }
+.ops-main.ops-loading::before {
+  content:""; position:absolute; inset:0 0 auto; height:2px; pointer-events:none;
+  background:linear-gradient(90deg, transparent, var(--ops-accent), transparent) no-repeat center / 42% 100%;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ops-shell, .ops-shell :is(.ops-nav,.ops-login-card,.ops-card,.ops-nav button) {
+    transition:background-color .19s, border-color .19s, color .19s;
+  }
+  .ops-shell :is(.ops-info-banner,.ops-alert-banner,.ops-drill-result) { animation:ops-notify .2s ease-out; }
+  .ops-shell.ops-lite :is(.ops-main>section,.ops-login-card) { animation:ops-notify .14s ease-out; }
+  .ops-shell:not(.ops-lite) .ops-main.ops-loading::before {
+    animation:ops-pending .95s ease-in-out .1s infinite backwards;
+  }
+  .ops-shell:not(.ops-lite) .ops-loading .ops-topbar .lucide-refresh-cw { animation:ops-refresh 1s linear infinite; }
+  .ops-shell:not(.ops-lite) :is(.ops-login-card,.ops-nav,.ops-main>section,.ops-setup,.ops-login-card .ops-field) {
+    animation:ops-enter .24s cubic-bezier(.2,.78,.28,1) backwards;
+  }
+  .ops-shell:not(.ops-lite) .ops-nav button[aria-current] svg,
+  .ops-shell:not(.ops-lite) .ops-nav-footer button:first-child svg {
+    animation:ops-icon .28s ease-out;
+  }
+  .ops-shell:not(.ops-lite) .ops-card { animation:ops-notify .23s ease-out backwards; }
+  .ops-shell:not(.ops-lite) .ops-grid>.ops-card:nth-child(even) { animation-delay:45ms; }
+  .ops-shell:not(.ops-lite) .ops-chart { animation:ops-plot .5s ease-out backwards; }
+  .ops-shell:not(.ops-lite) .ops-daily-bars i {
+    transform-origin:50% 100%; animation:ops-bars .42s ease-out backwards;
+    transition:height .25s ease-out;
+  }
+  .ops-shell:not(.ops-lite) .ops-login-card[aria-busy=true] button.primary svg {
+    animation:ops-icon .65s ease-in-out infinite alternate;
+  }
+}
+@keyframes ops-enter { from { opacity:.3; translate:0 5px } }
+@keyframes ops-notify { from { opacity:.4 } }
+@keyframes ops-refresh { to { rotate:360deg } }
+@keyframes ops-pending { from { background-position:-80% 0 } to { background-position:180% 0 } }
+@keyframes ops-icon { from { rotate:-14deg; scale:.86 } }
+@keyframes ops-plot { from { clip-path:inset(0 100% 0 0) } to { clip-path:inset(0) } }
+@keyframes ops-bars { from { scale:1 0 } }

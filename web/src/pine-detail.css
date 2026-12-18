@@ -1,0 +1,30 @@
+/* The pin sits on the pendulum pivot. Keep the cord and ferrule on the
+   same moving element so they reconnect at every angle. */
+.pine .swing::before {
+  width: max(1.3px, 2.6%);
+  left: 50%;
+  translate: -50% 0;
+  height: 37%;
+  bottom: 79%;
+  background: linear-gradient(90deg, #bd803c, #fff6c8 48%, #e6ae54);
+  box-shadow: 1px 1px 1px #29192966;
+}
+.pine .swing::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -16%;
+  translate: -50% -50%;
+  width: 8%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 26%, #fffdec, #ffdb79 42%, #a96930 76%);
+  box-shadow: 0 1px 2px #0b233c70;
+}
+.pine .swing i { position: relative }
+.pine .pendent:nth-child(3n) i { rotate: -5deg }
+.pine .pendent:nth-child(3n+1) i { rotate: 4deg }
+.pine .glints[data-light="1"] i { background: #dcfcff }
+.pine .glints[data-light="2"] i:nth-child(3n) { background: #ffd5e3 }
+.pine .glints[data-light="2"] i:nth-child(3n+1) { background: #b5ffdd }
+.pine.pine-lite .swing i { filter: drop-shadow(0 2px 1px #10233680) }
