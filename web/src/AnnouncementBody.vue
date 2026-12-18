@@ -17,7 +17,7 @@ const paragraphs = computed(() => props.text.split(/\n\s*\n/))
       <button v-if="hasKeys" type="button" @click="emit('action','alerts')">通知设置</button>
       <details>
         <summary>举报说明</summary>
-        请在持有树主密钥的设备上拆开来信，选择「举报」。只有主动勾选附上原文，私密信正文才会随举报发送。
+        在持有树主密钥的设备上拆开来信，选择「举报」。只有主动勾选附带原文，私密信正文才会随举报发送。
         <button v-if="manager" type="button" @click="emit('action','inbox')">打开收信箱</button>
       </details>
     </div>
@@ -29,7 +29,8 @@ const paragraphs = computed(() => props.text.split(/\n\s*\n/))
 .news-letter p,.news-letter strong{display:block;color:inherit;font:inherit;margin:0 0 .76em}
 .news-letter strong{font-weight:650;margin-top:1.15em}
 .news-letter strong:first-child{margin-top:0;font-size:1.12em}
-.news-letter small{display:block;margin-top:8px;font-size:13px}
+.news-letter small{display:block;margin-top:10px;font:400 13px/1.65 var(--sans);white-space:normal;letter-spacing:normal;color:inherit;opacity:.88}
+.news-letter :is(button,details,summary){max-inline-size:100%;min-inline-size:0;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
 .news-links{display:flex;flex-wrap:wrap;gap:6px;align-items:start}
 .news-links button,.news-links summary{font:500 14px/1.4 var(--sans);padding:10px 12px;color:inherit;min-height:44px;background:transparent;border:1px solid currentColor;border-radius:22px;cursor:pointer}
 .news-links details[open]{width:100%}

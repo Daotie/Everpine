@@ -66,7 +66,7 @@ function forget(kind:Parameters<typeof rememberEvent>[0], at:number) {
 }
 </script>
 <template>
-  <div class="simple notices">
+  <div class="simple notices" tabindex="0" role="region" aria-label="通知内容">
     <h2>通知中心</h2>
     <div v-if="cards.length" class="notice-switch" role="group" aria-label="通知视图">
       <button type="button" :aria-pressed="!settings" @click="settings=false"><Bell/>消息</button>
@@ -130,7 +130,12 @@ function forget(kind:Parameters<typeof rememberEvent>[0], at:number) {
 .notices h3{margin:18px 0 8px;font:600 15px var(--sans)}
 .notice-row{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
 .notice-row:has(.news-letter){display:block}
-.notice-row .news-letter{max-height:42dvh;overflow:auto;overscroll-behavior:contain;padding-right:6px;touch-action:pan-y}
+.simple.notices{padding-top:0;scroll-padding-top:68px;scrollbar-width:none;overscroll-behavior:contain;overflow-wrap:anywhere}
+.notices>h2{position:sticky;top:0;z-index:2;display:flex;align-items:center;min-height:66px;background:var(--paper,#fcfaf3);padding-right:44px;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.notices::-webkit-scrollbar{display:none}
+.notices:focus-visible{outline:2px solid var(--ink);outline-offset:-4px}
+.notice-row .news-letter{margin-bottom:8px}
+.notice-row:has(.news-letter)>.link{display:block}
 .notice-row button{text-align:left;min-height:40px}
 .notice-row button:last-child{margin-left:auto;min-width:36px}
 .notice-row.unread{font-weight:600;color:#8f4917}

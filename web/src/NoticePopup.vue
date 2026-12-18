@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
-import { Bell, Check, X } from 'lucide-vue-next'
+import { computed, reactive, ref, watch } from 'vue'
+import { Bell, Check, ChevronDown, X } from 'lucide-vue-next'
 import AnnouncementBody from './AnnouncementBody.vue'
 import type { NewsAction } from './notices'
 import { markRead, temporaryRead, unreadNotices } from './notices'
@@ -11,6 +11,26 @@ const emit = defineEmits<{ inbox:[]; action:[name:NewsAction] }>()
 const dismissed = reactive(new Set<string>())
 const pending = computed(() => unreadNotices(props.now).filter(n => !dismissed.has(n.id)))
 const first = computed(() => pending.value[0])
+const article=ref<HTMLElement>()
+const more=ref(false)
+function updateHint(){
+  const el=article.value
+  more.value=!!el && el.scrollTop+el.clientHeight<el.scrollHeight-3
+}
+watch(article,(el,_,cleanup)=>{
+  if(!el)return
+  const observer=new ResizeObserver(updateHint)
+  observer.observe(el)
+  if(el.firstElementChild)observer.observe(el.firstElementChild)
+  cleanup(()=>observer.disconnect())
+  updateHint()
+},{flush:'post'})
+function continueReading(){
+  const el=article.value
+  if(!el)return
+  el.focus({preventScroll:true})
+  el.scrollBy({top:Math.max(32,el.clientHeight-32),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})
+}
 function dismiss() {
   for (const item of pending.value) dismissed.add(item.id)
 }
@@ -20,9 +40,10 @@ function dismiss() {
     <section v-if="!hidden && first" class="ep-popup" role="dialog" aria-label="冬枝通知" @keydown.esc.stop="dismiss">
       <header>
         <Bell aria-hidden="true"/><strong>{{ first.title }}</strong>
+        <button v-if="more && first.id.startsWith('news:')" class="continue" @click="continueReading">继续阅读<ChevronDown/></button>
         <button aria-label="稍后提醒" title="稍后提醒" @click="dismiss"><X/></button>
       </header>
-      <div v-if="first.id.startsWith('news:')" :key="first.id" class="news-scroll" tabindex="0">
+      <div v-if="first.id.startsWith('news:')" :key="first.id" ref="article" class="news-scroll" tabindex="0" role="region" aria-label="公告正文" @scroll.passive="updateHint">
         <AnnouncementBody :text="first.body" :manager="manager" :has-keys="hasKeys" @action="emit('action',$event)"/>
       </div>
       <p v-else :key="first.id" tabindex="0" role="status">{{ first.body }}</p>
@@ -45,10 +66,18 @@ function dismiss() {
 }
 .ep-popup{max-height:calc(100dvh - max(120px,env(safe-area-inset-top) + 98px) - env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow:auto;box-sizing:border-box}
 .ep-popup:has(.news-scroll){width:min(440px,calc(100vw - 28px))}
-.news-scroll{max-height:45dvh;overflow:auto;overscroll-behavior:contain;margin:12px 0 16px;padding-right:6px;min-height:74px;touch-action:pan-y}
+.news-scroll{max-height:48dvh;overflow:auto;overscroll-behavior:contain;margin:12px 0 16px;min-height:0;touch-action:pan-y pinch-zoom}
 .ep-popup header,.ep-popup footer { display:flex;align-items:center;gap:8px }
 .ep-popup header { color:var(--ep-gold);font-size:17px }
-.ep-popup header button { margin-left:auto;width:36px;padding:0 }
+.ep-popup header button { width:40px;padding:0;flex:none }
+.ep-popup header strong{margin-right:auto}
+.ep-popup header .continue{width:auto;padding-inline:6px;font-size:12px;background:none;border-color:transparent}
+.ep-popup,.news-scroll,.ep-popup>p{scrollbar-width:none}
+.ep-popup:has(.continue) .news-scroll{mask-image:linear-gradient(black calc(100% - 18px),transparent)}
+.ep-popup::-webkit-scrollbar,.news-scroll::-webkit-scrollbar,.ep-popup>p::-webkit-scrollbar{display:none}
+.news-scroll:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
+@media(max-height:460px){.ep-popup.ep-popup{top:max(8px,env(safe-area-inset-top));max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - env(safe-area-inset-bottom) - 8px);padding:8px 12px}.news-scroll{margin:6px 0}}
+@media(max-width:360px){.ep-popup footer button{padding-inline:7px}.ep-popup header{gap:4px}}
 .ep-popup p { white-space:pre-line;margin:8px 0 16px;color:inherit;max-height:min(28dvh,180px);overflow:auto;animation:sheet-rise .28s var(--swift) }
 .ep-popup footer { flex-wrap:wrap;justify-content:space-between }
 .ep-popup button,.ep-temporary button { padding:5px 12px;min-height:36px;border-radius:999px;background:var(--ep-glass);border:1px solid var(--ep-rim);color:inherit;font:13px var(--sans);gap:4px }
