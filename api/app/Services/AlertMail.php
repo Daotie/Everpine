@@ -29,9 +29,10 @@ final class AlertMail
         $date=gmdate('Y年n月j日 H:i',$timestamp+28800).' 北京时间';
         if ($count>1) $body.=" 本次共合并了 {$count} 条同类提醒。";
         $foot=match($kind) {
-            'confirm' => '如果你没有申请订阅，请忽略这封邮件。',
+            'confirm' => '请勿转发验证码。如未申请订阅，请忽略这封邮件。',
             'backup_code','release_code' => '请回到刚才申请验证码的冬枝页面，核对操作后再输入。',
-            default => '你已订阅冬枝提醒。可在通知中心关闭邮件或调整频率。',
+            'test' => '这是一次手动测试。日常提醒取决于你在通知中心选择的消息类型和渠道。',
+            default => '可在通知中心的通知设置中关闭邮件提醒或调整频率。',
         };
         $url=rtrim((string) config('app.url'), '/').'/#notifications';
         $safeCode=$code!==null ? e($code) : '';

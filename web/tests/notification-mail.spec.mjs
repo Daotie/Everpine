@@ -82,7 +82,13 @@ test('邮件验证码可独立申请，自动填充、草稿、总开关与确�
         await act(ask)
         await expect(page.getByText(/检查 @ 和域名/)).toBeVisible()
         const email=randomUUID()+'@example.com'
-        if(width===390)await address.evaluate((el,v)=>{el.value=v},email)
+        if(width===390){
+          await address.evaluate((el,v)=>{el.value=v},email)
+          // Trigger an unrelated render with a silent browser autofill value.
+          await wish.check()
+          await wish.uncheck()
+          await expect(address).toHaveValue(email,{timeout:1500})
+        }
         else await address.fill(email)
         const index=inbox.length
         const submitted=page.waitForResponse(r=>r.url().endsWith('/alerts/mail') && r.request().method()==='POST')
@@ -92,7 +98,13 @@ test('邮件验证码可独立申请，自动填充、草稿、总开关与确�
         await expect(page.getByRole('button',{name:/秒后可重发/})).toBeDisabled()
         await expect.poll(()=>inbox.length,{timeout:15000}).toBe(index+1)
         await expect(wish).not.toBeChecked()
-        await page.getByLabel('邮件验证码').fill(inbox[index])
+        const verification=page.getByLabel('邮件验证码')
+        if(width===390){
+          await verification.evaluate((el,v)=>{el.value=v},inbox[index])
+          await wish.check()
+          await wish.uncheck()
+          expect(await verification.evaluate(el=>el.value.length)).toBe(6)
+        } else await verification.fill(inbox[index])
         await act(button('确认订阅'))
         await expect(page.getByText('已绑定 · 已暂停')).toBeVisible()
         await expect(wish).not.toBeChecked()

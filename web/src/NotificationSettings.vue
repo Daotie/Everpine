@@ -46,12 +46,12 @@ const data=ref<Snapshot>()
 const commonTopics = ['wish','reply','reminder'] as const
 const hasCommon = (channel:External)=>commonTopics.every(k=>draft.value?.types[k]?.includes(channel))
 function channelState(channel:External){
-  if(!data.value?.channels[channel])return '服务暂停'
+  if(!data.value?.channels[channel])return data.value?.subscriptions[channel]==='active'?'已绑定 · 服务暂停':'服务暂停'
   const state=data.value.subscriptions[channel]
   if(state!=='active')return state==='pending'?'待确认':'未订阅'
   if(!data.value.preferences.enabled)return '已绑定 · 已暂停'
   const count=Object.values(data.value.preferences.types).filter(t=>t.includes(channel)).length
-  return count?'已选 '+count+' 项':'已绑定 · 待选消息'
+  return count?'已绑定 · 已选 '+count+' 项':'已绑定 · 待选消息'
 }
 async function enableCommon(channel:External) {
   if(!data.value || !draft.value || data.value.subscriptions[channel]!=='active')return
@@ -88,7 +88,8 @@ watch(message,(value,_,onCleanup)=>{
   const timer=window.setTimeout(()=>{message.value=''},4500)
   onCleanup(()=>window.clearTimeout(timer))
 })
-const email=ref(''), code=ref(''), wechatCode=ref(''), qr=ref(''), expires=ref(0), now=ref(0)
+const mailAttempt=ref(0)
+const wechatCode=ref(''), qr=ref(''), expires=ref(0), now=ref(0)
 const left=computed(()=>Math.max(0,expires.value-now.value))
 const mailNow=ref(0)
 const mailOffline=ref(false)
@@ -179,7 +180,6 @@ function adopt(state:Snapshot,keepEdits=true) {
     }
   }
   draft.value=next
-  if(state.subscriptions.mail!=='pending')code.value=''
   if(state.subscriptions.wechat!=='pending')stopPolling()
 }
 async function load(){
@@ -213,7 +213,7 @@ async function unlink(channel:External){
     const result=await manage<Snapshot>(props.owner,'/alerts/'+channel,'DELETE')
     // A browser subscription may also be used by other trees or calendar reminders.
     if(channel==='wechat')stopPolling()
-    if(channel==='mail')email.value=code.value=mailError.value=''
+    if(channel==='mail')mailError.value=''
     adopt(result)
     if(result.subscriptions[channel]==='off') message.value='已取消这棵树的'+names[channel]+'通知。'
   })
@@ -237,7 +237,6 @@ watch(()=>data.value?.mailConfirmation?.expiresAt,(expiry,_,onCleanup)=>{
       mailOffline.value=false
       data.value.subscriptions.mail=state.subscriptions.mail
       data.value.mailConfirmation=state.mailConfirmation ?? (state.subscriptions.mail==='off'?{state:'expired'}:null)
-      if(state.mailConfirmation?.expiresAt!==expiry)code.value=''
       next=performance.now()+(state.mailConfirmation?.state==='accepted'?15000:5000)
     }catch{
       if(!stopped && alive && at===revision)mailOffline.value=true
@@ -250,21 +249,18 @@ async function mail(action:'request'|'confirm'|'resend',form?:Event){
   if(busy.value)return
   const confirm=action==='confirm',resend=action==='resend'
   mailError.value=''
-  // Read the submitted field, including autofill that did not emit an input event.
-  if(form?.currentTarget instanceof HTMLFormElement){
-    const field=confirm?'code':'email'
-    const value=String(new FormData(form.currentTarget).get(field)??'').trim()
-    if(confirm)code.value=value
-    else email.value=value
-  }
-  if(action==='request' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)){
-    mailError.value=email.value?'请填写完整的邮箱地址，检查 @ 和域名。':'请先填写接收通知的邮箱。'
+  // The browser owns these fields. Vue renders (drafts, timers) must not overwrite silent autofill.
+  const field=confirm?'code':'email'
+  const value=form?.currentTarget instanceof HTMLFormElement
+    ? String(new FormData(form.currentTarget).get(field)??'').trim() : ''
+  if(action==='request' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)){
+    mailError.value=value?'请填写完整的邮箱地址，检查 @ 和域名。':'请先填写接收通知的邮箱。'
     return
   }
-  if(confirm && !/^\d{6}$/.test(code.value)){mailError.value='请输入邮件中的 6 位数字。';return}
+  if(confirm && !/^\d{6}$/.test(value)){mailError.value='请输入邮件中的 6 位数字。';return}
   mailAction.value=action
   await run(async()=>{
-    const body=confirm?{code:code.value.trim()}:resend?{resend:true}:{email:email.value.trim()}
+    const body=confirm?{code:value}:resend?{resend:true}:{email:value}
     let state:Snapshot
     try {state=await manage<Snapshot>(props.owner,'/alerts/mail'+(confirm?'/confirm':''),'POST',body)}
     catch(e){
@@ -273,7 +269,7 @@ async function mail(action:'request'|'confirm'|'resend',form?:Event){
     }
     if(!alive)return
     adopt(state)
-    email.value=code.value=''
+    if(resend)mailAttempt.value++
     if(state.subscriptions.mail==='active')message.value='已验证邮箱，请选择想收到的邮件。'
     else if(resend && state.subscriptions.mail==='pending')message.value='请使用最新邮件中的验证码。'
   })
@@ -361,11 +357,12 @@ async function wechat(){
           <strong>这棵树的通知</strong>
           <span>{{data.preferences.enabled?'已开启':'已暂停'}}</span><i aria-hidden="true"/>
         </button>
-        <p id="master-info">{{data.preferences.enabled?'关闭后，站内和已绑定渠道的提醒一起暂停。':'已保留绑定和下方设置。重新开启后只提醒新消息。'}}验证码和手动测试仍可接收。</p>
+        <p id="master-info">{{data.preferences.enabled?'关闭后，站内和已绑定渠道的提醒一起暂停。':'已保留绑定和下方设置。重新开启后只提醒新消息。'}}验证码和手动测试仍可接收。首页公告与已添加的日历提醒单独管理。</p>
       </div>
+      <p v-if="!visible.length" role="status">当前可设置站内消息。邮件、浏览器推送和微信暂不可用。</p>
       <section v-if="visible.length">
         <h3>接收方式</h3>
-        <p>选择一种方式完成验证，再勾选想收到的消息。提醒不含信件正文、附件或密钥。</p>
+        <p>验证后，请勾选消息并保存。绑定后可发测试通知，排队成功不代表已送达。提醒不含信件正文、附件或密钥。</p>
         <details v-for="channel in visible" :key="channel">
           <summary>
             <component :is="icons[channel]"/>{{names[channel]}}通知
@@ -375,7 +372,7 @@ async function wechat(){
           <div class="detail">
             <template v-if="channel==='wechat'">
               <p>微信通知由 PushPlus 提供。可用微信接收提醒、验证解绑，也可以主动开启云备份的额外验证。</p>
-              <p class="wechat-bell" role="note"><BellRing aria-hidden="true"/><span>在微信里打开 PushPlus 服务号，点一下铃铛，设为<strong>「重要通知」</strong>，才能及时收到提醒。</span></p>
+              <p class="wechat-bell" role="note"><BellRing aria-hidden="true"/><span>在微信里打开 PushPlus 服务号，点一下铃铛，设为<strong>「重要通知」</strong>，可减少错过提醒的情况。</span></p>
             </template>
             <template v-if="data.channels[channel] && data.subscriptions[channel]==='active'">
               <button v-if="!hasCommon(channel)" class="common-alerts" :disabled="busy" @click="enableCommon(channel)">{{data.preferences.enabled&&!dirty?'开启':'选中'}}新祝福、回信和拆封提醒</button>
@@ -386,7 +383,7 @@ async function wechat(){
                 <p v-if="data.mailConfirmation" role="status">{{mailOffline?'正在重新连接，稍后会自动更新邮件状态。':mailHints[data.mailConfirmation.state]}}</p>
                 <template v-if="data.subscriptions.mail==='pending'">
                   <form novalidate @submit.prevent="mail('confirm',$event)">
-                    <label>邮件验证码<input v-model="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码，10 分钟内有效" required @input="mailError=''"></label>
+                    <label>邮件验证码<input :key="[mailAttempt,data.mailConfirmation?.expiresAt].join(':')" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码，10 分钟内有效" required @input="mailError=''"></label>
                     <div class="row">
                       <button type="submit" class="primary" :disabled="busy || data.mailConfirmation?.state==='locked'">{{mailAction==='confirm'?'正在确认…':'确认订阅'}}</button>
                       <button type="button" :disabled="busy || mailWait>0" @click="mail('resend')">{{mailWait?mailWait+' 秒后可重发':mailAction==='resend'?'正在申请…':'重新发送'}}</button>
@@ -395,7 +392,7 @@ async function wechat(){
                   <p v-if="mailLeft" class="mail-expiry">验证码剩余 {{Math.floor(mailLeft/60)}} 分 {{String(mailLeft%60).padStart(2,'0')}} 秒，重发后旧码失效。</p>
                 </template>
                 <form v-else novalidate @submit.prevent="mail('request',$event)">
-                  <label>接收通知的邮箱<input v-model="email" name="email" type="email" autocomplete="email" maxlength="254" autocapitalize="none" spellcheck="false" required @input="mailError=''"></label>
+                  <label>接收通知的邮箱<input name="email" type="email" autocomplete="email" maxlength="254" autocapitalize="none" spellcheck="false" required @input="mailError=''"></label>
                   <button type="submit" class="primary" :disabled="busy">{{mailAction==='request'?'正在申请…':'获取验证码'}}</button>
                 </form>
                 <p v-if="mailError" role="alert">{{mailError}}</p>
@@ -437,6 +434,7 @@ async function wechat(){
       </section>
       <fieldset :disabled="busy || !!(qr && left)">
         <legend>接收哪些通知</legend>
+        <p v-if="!draft.types.wish.length || !draft.types.reminder.length">想知道何时收到新祝福、何时能拆信？可分别勾选「新祝福」和「拆封倒计时与开放」，也可以保留当前选择。</p>
         <p v-if="!data.preferences.enabled">通知已暂停。可以继续调整偏好，开启总开关后生效。</p>
         <div v-for="(label,topic) in categories" :key="topic" class="topic">
           <span>{{label}}</span>
