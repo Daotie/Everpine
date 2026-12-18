@@ -74,9 +74,10 @@ class ExpansionApiTest extends TestCase
         $this->assertStringNotContainsString('8.4.11', $raw);
 
         $this->getJson('/api/changelog')->assertOk()
-            ->assertJsonPath('releases.0.version', '3.6.0')
-            ->assertJsonPath('releases.1.version', '3.5.0')
-            ->assertJsonPath('releases.2.version', '3.4.0');
+            ->assertJsonPath('releases.0.version', config('everpine.app_version'))
+            ->assertJsonPath('releases.1.version', '3.6.0')
+            ->assertJsonPath('releases.2.version', '3.5.0')
+            ->assertJsonPath('releases.3.version', '3.4.0');
         $this->postJson('/api/feedback', [
             'category' => 'suggestion',
             'title' => 'EP测试建议',
@@ -252,7 +253,7 @@ class ExpansionApiTest extends TestCase
 
         $this->withToken($tok)->getJson('/api/ops/cost')->assertOk()->assertJsonPath('configured', false);
         $this->withToken($tok)->getJson('/api/ops/capacity')->assertOk()->assertJsonStructure(['disk', 'databaseSizeMb', 'forecast']);
-        $this->withToken($tok)->getJson('/api/ops/version')->assertOk()->assertJsonPath('appVersion', '3.4.0');
+        $this->withToken($tok)->getJson('/api/ops/version')->assertOk()->assertJsonPath('appVersion', '3.7.0');
         $this->withToken($tok)->getJson('/api/ops/migration-readiness')->assertOk()->assertJsonPath('cloudLockIn', 'none');
     }
 }

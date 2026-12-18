@@ -49,7 +49,7 @@ return [
         'tree_storage_quota_mb' => (int) env('EVERPINE_TREE_STORAGE_QUOTA_MB', 200),
     ],
 
-    'app_version' => '3.4.0',
+    'app_version' => '3.7.0',
     'crypto_protocol_version' => 'EP1/EP2/EP3 (P-256 ECDH + HKDF-SHA-256 + AES-256-KW + AES-256-GCM)',
 
     'report_categories' => [

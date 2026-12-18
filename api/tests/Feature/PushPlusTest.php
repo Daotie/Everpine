@@ -25,6 +25,9 @@ final class PushPlusTest extends TestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
+        if (DB::connection()->getDriverName()==='sqlite' && DB::connection()->getDatabaseName()===':memory:') {
+            $this->artisan('migrate')->assertSuccessful();
+        }
         config([
             'alerts.external' => true,
             'pushplus.callback' => 'https://everpine.example.org/api/webhooks/pushplus/message',
@@ -294,7 +297,13 @@ final class PushPlusTest extends TestCase
         config(['pushplus.pilot_trees'=>"$a,$b"]);
         $this->assertSame(1,$worker->drain());
         $this->assertSame($this->friends[0]['token'],$this->sent[1]['to']);
-        foreach (['','*',"$a,$b,$c","$a,$a","$a,all"] as $invalid) {
+        $d = $this->tree();
+        config(['pushplus.pilot_trees'=>"$a,$b,$d"]);
+        $this->assertSame([$a, $b, $d], $this->plus->pilotTrees());
+        $this->assertTrue($this->plus->ready($d));
+        $this->assertFalse($this->plus->ready($c));
+        $this->assertDatabaseMissing('alert_subscriptions',['tree_id'=>$d]);
+        foreach (['','*',"$a,$b,$c,$d","$a,$a","$a,$b,$a","$a,all"] as $invalid) {
             config(['pushplus.pilot_trees'=>$invalid]);
             $this->assertFalse($this->plus->canRun());
         }

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\PushPlus;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Console\Command;
@@ -10,7 +11,7 @@ use Illuminate\Support\Str;
 
 final class PilotCheckCommand extends Command
 {
-    protected $signature = 'everpine:check-pilot {file : Private JSON roster, up to two entries}';
+    protected $signature = 'everpine:check-pilot {file : Private JSON roster, up to '.PushPlus::MAX_PILOT_TREES.' entries}';
     protected $description = 'Resolve an operator-supplied tree roster without changing permissions or subscriptions';
 
     public function handle(): int
@@ -18,7 +19,7 @@ final class PilotCheckCommand extends Command
         $path = $this->argument('file');
         if (!is_file($path) || !is_readable($path) || filesize($path) > 4096) return self::INVALID;
         $roster = json_decode(file_get_contents($path), true);
-        if (!is_array($roster) || !array_is_list($roster) || !in_array(count($roster), [1, 2], true)) return self::INVALID;
+        if (!is_array($roster) || !array_is_list($roster) || !$roster || count($roster) > PushPlus::MAX_PILOT_TREES) return self::INVALID;
         $ids = [];
         foreach ($roster as $index => $item) {
             $name = $item['nickname'] ?? null;

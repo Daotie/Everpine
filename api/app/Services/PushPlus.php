@@ -11,6 +11,7 @@ use Throwable;
 
 final class PushPlus
 {
+    public const MAX_PILOT_TREES = 3;
     private const API = 'https://www.pushplus.plus';
     private const LIFETIME = 600;
 
@@ -28,7 +29,7 @@ final class PushPlus
             return null;
         }
         $trees = array_map('trim', explode(',', (string) config('pushplus.pilot_trees')));
-        if (count($trees) > 2 || count(array_unique($trees)) !== count($trees)) {
+        if (count($trees) > self::MAX_PILOT_TREES || count(array_unique($trees)) !== count($trees)) {
             return [];
         }
         foreach ($trees as $id) {
