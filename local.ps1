@@ -1,7 +1,25 @@
-param([switch]$Build, [switch]$DatabaseOnly, [switch]$Stop)
+param(
+    [switch]$Build, [switch]$DatabaseOnly, [switch]$Stop,
+    [switch]$CheckOnly, [string]$AsciiRoot = $env:EVERPINE_ASCII_ROOT
+)
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
-$root = "$PSScriptRoot\.runtime"
+Set-Location -LiteralPath $PSScriptRoot
+# Keep Vite in the physical checkout. Native tools may need an ASCII path.
+$nativeRoot = $PSScriptRoot
+if ($AsciiRoot) {
+    $link = Get-Item -LiteralPath $AsciiRoot
+    if ($link.LinkType -ne 'Junction' -or $link.FullName -match '[^\x00-\x7F]' -or
+        ([string]$link.Target).TrimEnd('\') -ne $PSScriptRoot.TrimEnd('\')) {
+        throw 'AsciiRoot must be an ASCII directory junction pointing directly to this checkout.'
+    }
+    $nativeRoot = $link.FullName
+} elseif ($nativeRoot -match '[^\x00-\x7F]') {
+    Write-Warning 'For native tools use -AsciiRoot with a junction to this checkout. See docs/windows-dev.md.'
+}
+$root = "$nativeRoot\.runtime"
+if (Test-Path -LiteralPath "$root\php\extras\ssl\openssl.cnf") {
+    $env:OPENSSL_CONF = "$root\php\extras\ssl\openssl.cnf"
+}
 $env:Path = "$root\node-v22.24.0-win-x64;$root\php;$root\mysql-8.4.11-winx64\bin;$env:Path"
 $env:COMPOSER_HOME = "$root\composer"
 function Test-EverpinePort([int]$Port) {
@@ -15,10 +33,23 @@ function New-LocalSecret {
     $rng.Dispose()
     return ([BitConverter]::ToString($bytes)).Replace('-','').ToLower()
 }
+if ($CheckOnly) {
+    & "$root\php\php.exe" -r 'exit(openssl_pkey_new() ? 0 : 1);'
+    if ($LASTEXITCODE) { throw 'PHP OpenSSL check failed' }
+    Push-Location -LiteralPath "$nativeRoot\api"
+    try {
+        & "$root\php\php.exe" vendor/bin/phpunit --configuration "$nativeRoot\api\phpunit.xml" --list-suites
+        if ($LASTEXITCODE) { throw 'PHPUnit configuration check failed' }
+    } finally { Pop-Location }
+    if (!(Test-EverpinePort 33846)) { throw 'Local MySQL is not running on port 33846' }
+    & "$root\mysql-8.4.11-winx64\bin\mysql.exe" "--defaults-file=$root\client.cnf" --protocol=TCP --host=127.0.0.1 --port=33846 -e 'SELECT VERSION()'
+    if ($LASTEXITCODE) { throw 'Local MySQL check failed' }
+    return
+}
 if ($Stop) {
     if (Test-Path "$root\php.pid") {
         $service = Get-Process -Id (Get-Content "$root\php.pid") -ErrorAction SilentlyContinue
-        if ($service -and $service.Path -eq "$root\php\php.exe") { Stop-Process -Id $service.Id }
+        if ($service -and $service.Path -in @("$root\php\php.exe","$PSScriptRoot\.runtime\php\php.exe")) { Stop-Process -Id $service.Id }
     }
     if ((Test-Path "$root\client.cnf") -and (Test-EverpinePort 33846)) {
         mysqladmin.exe "--defaults-file=$root\client.cnf" shutdown
@@ -31,7 +62,8 @@ if (!(Test-EverpinePort 33846)) {
         if ($LASTEXITCODE) { throw "MySQL initialization failed" }
     }
     $options = @('--no-defaults','--port=33846','--bind-address=127.0.0.1','--mysqlx=OFF','--skip-log-bin','--innodb-buffer-pool-size=64M',('--datadir="{0}\db"' -f $root))
-    if (!(Test-Path "$root\client.cnf")) {
+    $firstStart = !(Test-Path "$root\client.cnf")
+    if ($firstStart) {
         if (Test-Path api/.env) { throw "Existing api/.env found, please preserve your settings." }
         $admin = New-LocalSecret
         $secret = New-LocalSecret
@@ -67,7 +99,7 @@ SESSION_DRIVER=array
 QUEUE_CONNECTION=sync
 "@ | Set-Content api/.env -Encoding ascii
     }
-    if (Test-Path "$root\first.sql") { $options += ('--init-file="{0}\first.sql"' -f $root) }
+    if ($firstStart) { $options += ('--init-file="{0}\first.sql"' -f $root) }
     $db = Start-Process -FilePath "$root\mysql-8.4.11-winx64\bin\mysqld.exe" -ArgumentList $options -WindowStyle Hidden -PassThru
     for ($i=0; $i -lt 90 -and !(Test-EverpinePort 33846); $i++) {
         if ($db.HasExited) { throw "Check .runtime/db/*.err" }
@@ -75,7 +107,7 @@ QUEUE_CONNECTION=sync
     }
     mysql.exe "--defaults-file=$root\client.cnf" -e "SELECT VERSION(), SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='everpine'"
     if ($LASTEXITCODE) { throw "MySQL failed" }
-    if (Test-Path "$root\first.sql") { Remove-Item -LiteralPath "$root\first.sql" }
+    if ($firstStart) { Remove-Item -LiteralPath "$root\first.sql" }
 }
 if ($DatabaseOnly) { return }
 php api/artisan migrate --force
