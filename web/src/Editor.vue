@@ -2,7 +2,8 @@
 import { useAutoDraft } from './autoDraft'
 import { confirmAction } from './confirmAction'
 import { persona } from './persona'
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { warnOnLeave } from './leave'
 import { Check, ArrowRight, ArrowLeft, Clock3, ChevronLeft, ChevronRight, Music2, Move } from 'lucide-vue-next'
 import { trees, scenes, lamps, treeArt, asImage } from './tree'
 import { dateText, serverNow, type Tree, type Profile, type Wish, type Visibility } from './api'
@@ -22,7 +23,7 @@ const p = defineProps<{
   gallery: boolean
   sample: Wish[]
   page: number
-  settings: boolean
+  startSection: 'look'|'profile'|'access'
 }>()
 
 const emit = defineEmits<{
@@ -31,7 +32,32 @@ const emit = defineEmits<{
   layout: []
 }>()
 
-const info = ref(p.settings)
+const section = ref(p.startSection)
+const info = computed(()=>section.value!=='look')
+const scroller = ref<HTMLElement>()
+const access = ref<HTMLElement>()
+function goToSection(name:'look'|'profile'|'access'){
+  section.value = name
+  void nextTick(()=>{
+    if(!scroller.value)return
+    if(name==='access' && access.value) {
+      access.value.focus({preventScroll:true})
+      scroller.value.scrollTop+=access.value.getBoundingClientRect().top-scroller.value.getBoundingClientRect().top-6
+    } else scroller.value.scrollTop=0
+  })
+}
+function followScroll(){
+  if(!p.tree || !access.value || !scroller.value)return
+  const top = scroller.value.getBoundingClientRect().top
+  const accessTop = access.value.getBoundingClientRect().top-top
+  const end = accessEnd.value?.getBoundingClientRect().top ?? top
+  // The profile and access anchors share one form. Follow manual scroll and keyboard focus.
+  if(scroller.value.scrollHeight>scroller.value.clientHeight){
+    section.value = scroller.value.scrollTop>0 && accessTop<=60 && end>top+12 ? 'access' : 'profile'
+  }
+}
+const accessEnd = ref<HTMLElement>()
+onMounted(()=>{if(p.startSection==='access')goToSection('access')})
 const snow = ref(p.tree?.snow ?? true)
 const sway = ref(p.tree?.sway ?? true)
 const growth = ref<Profile['growth']>(p.tree?.growth ?? 'off')
@@ -66,8 +92,11 @@ const readProfile=()=>({
   greeting:greeting.value, clock:clock.value, custom:custom.value,
   visibility:visibility.value, collectiveOptIn:collectiveOptIn.value, initialVisibility, initialCollective,
 })
-const base=JSON.stringify(readProfile())
-const {status:draftStatus,clear:clearDraft}=useAutoDraft(p.gallery?'':'profile:'+(p.tree?.id || 'new'),readProfile,d=>{
+const initial=readProfile()
+const base=JSON.stringify(initial)
+const dirty=computed(()=>!p.gallery && JSON.stringify(readProfile())!==base)
+const permissionChanged=computed(()=>visibility.value!==initialVisibility || collectiveOptIn.value!==initialCollective)
+function applyProfile(d:typeof initial){
   style.value=d.style
   scene.value=d.scene
   lights.value=d.lights
@@ -86,8 +115,27 @@ const {status:draftStatus,clear:clearDraft}=useAutoDraft(p.gallery?'':'profile:'
     visibility.value = d.visibility
     collectiveOptIn.value = d.visibility === 'public' && d.collectiveOptIn
   }
-},{empty:d=>JSON.stringify(d)===base})
-defineExpose({clearDraft})
+}
+const {status:draftStatus,clear:clearDraft,flush:flushDraft}=useAutoDraft(
+  p.gallery?'':'profile:'+(p.tree?.id || 'new'), readProfile, applyProfile, {empty:d=>JSON.stringify(d)===base}
+)
+const draftWarning=computed(()=>draftStatus.value.startsWith('未能'))
+warnOnLeave(()=>dirty.value && (draftWarning.value || draftStatus.value==='正在保存…'))
+async function allowLeave(){
+  if(!dirty.value || await flushDraft())return true
+  return confirmAction('放弃修改','无法在本机保存草稿。离开后会丢失这次修改，已保存到树上的内容不受影响。')
+}
+async function discard(){
+  if(p.busy || !await confirmAction('撤销修改', p.tree
+    ? '清除这次装扮和设置草稿，恢复打开编辑器时的内容。已单独保存的挂件位置不会改变。'
+    : '清除这份建树草稿，恢复开始时的装扮和设置。'))return
+  applyProfile(initial)
+  demoGrowthStage.value=null
+  remember.value=false
+  reference.value=checkedTime.value
+  await clearDraft()
+}
+defineExpose({clearDraft,allowLeave})
 const checkedTime = ref(serverNow())
 const tick = window.setInterval(()=>{checkedTime.value = serverNow()},1000)
 onBeforeUnmount(()=>clearInterval(tick))
@@ -143,14 +191,14 @@ async function submit() {
   if (p.busy) return
   if (p.gallery) return emit('select', style.value)
   if (!info.value) {
-    info.value = true
+    goToSection('profile')
     return
   }
   if (valid.value) {
     const current = p.tree?.visibility ?? 'unlisted'
     const joining = collectiveOptIn.value && !p.tree?.collectiveOptIn
     if (joining || (current !== visibility.value && (current === 'private' || visibility.value === 'public'))) {
-      const detail = joining ? '任何人都能从共生之树找到这棵树。' : ''
+      const detail = (current==='private'?'原有分享链接将恢复使用。':'') + (joining ? '任何人都能从共生之树找到这棵树。' : '')
       if (!await confirmAction('确认扩大访问范围', detail + visibilityHint.value)) return
     }
     if (!p.tree && opens.value && opens.value - checkedTime.value > 180 * 86400) {
@@ -169,8 +217,9 @@ async function submit() {
         growth: growth.value,
         sway: sway.value,
         snow: snow.value,
-        visibility: visibility.value,
-        collectiveOptIn: visibility.value === 'public' && collectiveOptIn.value,
+        // Optional fields must not reopen a tree another device just made private.
+        ...(!p.tree || initialVisibility!==visibility.value ? {visibility:visibility.value} : {}),
+        ...(!p.tree || permissionChanged.value ? {collectiveOptIn:visibility.value==='public' && collectiveOptIn.value} : {}),
         nickname: nickname.value.trim() || null,
         greeting: greeting.value.trim() || null,
       },
@@ -202,12 +251,20 @@ async function submit() {
       </template>
       <div class="live-caption">{{ trees[style][0] }}　·　{{ scenes[scene] }}</div>
     </div>
-    <form class="paper" @submit.prevent="submit">
+    <form class="paper space-editor" @submit.prevent="submit">
       <header>
-        <h2>{{ gallery ? '树木图鉴' : info ? (tree ? '树主设置' : '给树写张名片') : tree ? '装扮我的树' : '挑一棵喜欢的树' }}</h2>
-        <small v-if="draftStatus" role="status" class="draft-state">{{draftStatus}}</small>
+        <div v-if="tree" class="tabs edit-nav" role="group" aria-label="空间设置">
+          <button type="button" :aria-pressed="!info" @click="goToSection('look')">装扮</button>
+          <button type="button" :aria-pressed="section==='profile'" @click="goToSection('profile')">名片与设置</button>
+          <button type="button" :aria-pressed="section==='access'" @click="goToSection('access')">访问权限</button>
+        </div>
+        <h2 v-else>{{ gallery ? '树木图鉴' : info ? '给树写张名片' : '挑一棵喜欢的树' }}</h2>
+        <div v-if="dirty || draftWarning" class="draft-row">
+          <span role="status" class="draft-state" :class="{failed:draftWarning}">{{draftStatus}}<template v-if="tree && !draftWarning">{{ draftStatus ? ' · ' : '' }}尚未应用</template></span>
+          <button type="button" v-if="dirty" class="link" @click="discard" :disabled="busy">撤销修改</button>
+        </div>
       </header>
-      <div class="scroll" v-if="!info">
+      <div class="scroll" ref="scroller" v-if="!info">
         <div class="collection">
           <button type="button" v-for="(item, i) in trees" :key="i" :aria-pressed="style === i" @click="style = i">
             <img :src="thumbs[i]" alt="" /><span>{{ item[0] }}</span>
@@ -225,7 +282,7 @@ async function submit() {
           <SceneDetails v-model:topper="topper" v-model:foreground="foreground" />
         </template>
       </div>
-      <div v-else class="scroll">
+      <div v-else class="scroll" ref="scroller" @scroll.passive="followScroll">
         <label>树主昵称 <span>选填 · 看树的人可见</span><input maxlength="24" v-model="nickname" placeholder="留空显示「匿名朋友」" autocomplete="off"></label>
         <button v-if="persona.name && !nickname" class="link" type="button" @click="nickname=persona.name">填入本机昵称</button>
         <label>欢迎语 <span>选填</span><input maxlength="72" v-model="greeting" placeholder="想收到你的一封冬日来信。" autocomplete="off"></label>
@@ -251,7 +308,7 @@ async function submit() {
           </p>
           <p v-else class="hint">收到后即可拆信，创建后不可更改。</p>
         </template>
-        <div class="field-title">访问权限</div>
+        <div ref="access" tabindex="-1" role="heading" aria-level="3" class="field-title access-title">谁能访问这棵树<span v-if="tree && permissionChanged">保存后生效</span></div>
         <div class="visibility-options" role="group" aria-label="圣诞树访问权限">
           <button type="button" :aria-pressed="visibility === 'public'" @click="visibility = 'public'">
             公开圣诞树<small>可在小镇被发现</small>
@@ -263,7 +320,8 @@ async function submit() {
             私密圣诞树<small>访客不可见</small>
           </button>
         </div>
-        <p class="hint">{{ visibilityHint }}</p>
+        <p class="hint access-hint" aria-live="polite">{{ visibilityHint }}</p>
+        <p v-if="tree && !tree.accepting && visibility !== 'private'" class="hint">当前已暂停收信。开放访问后，访客可以看树，仍不能寄信。</p>
         <label class="check">
           <input type="checkbox" v-model="collectiveOptIn" :disabled="visibility !== 'public'">
           <span>参与 Everpine 共生之树</span>
@@ -273,7 +331,7 @@ async function submit() {
             ? '加入后，大家可以在「共生之树」上看到你的树。私密祝福和未到拆信时间的正文不会公开。你可以随时退出。'
             : '只有公开的树才能加入「共生之树」。' }}
         </p>
-        <div class="field-title">树木成长</div>
+        <div ref="accessEnd" class="field-title">树木成长</div>
         <div class="options">
           <button type="button" :aria-pressed="growth === 'off'" @click="growth = 'off'">关闭成长</button>
           <button type="button" :aria-pressed="growth === 'count'" @click="growth = 'count'">按祝福数</button>
@@ -308,7 +366,7 @@ async function submit() {
       </div>
       <footer class="actions">
         <button v-if="tree && !info && tree.wishes.some(w => w.slot !== null)" type="button" class="minor" @click="emit('layout')" :disabled="busy"><Move />调整挂件</button>
-        <button v-if="info" type="button" class="minor" @click="info = false" :disabled="busy"><ArrowLeft />上一步</button>
+        <button v-if="info" type="button" class="minor" @click="goToSection('look')" :disabled="busy"><ArrowLeft />{{ tree ? '返回装扮' : '上一步' }}</button>
         <button class="primary" :disabled="busy || (info && !valid)">
           {{ busy ? '保存中…' : gallery ? '在示例树上预览' : !info ? '下一步' : tree ? '保存更改' : '种下我的树' }}
           <component :is="gallery || info ? Check : ArrowRight" />
@@ -317,3 +375,27 @@ async function submit() {
     </form>
   </div>
 </template>
+
+<style scoped>
+.space-editor .edit-nav{margin:0 28px 14px 0}
+.space-editor .edit-nav button{min-height:44px;font-size:14px;padding-block:8px;white-space:nowrap;flex:1}
+.space-editor .edit-nav button:nth-child(2){flex:1.55}
+.space-editor .edit-nav button:last-child{flex:1.35}
+.draft-row,.access-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.draft-row{margin:-7px 0 5px}
+.draft-row .link{min-height:36px;font-size:13px;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
+.draft-state.failed{color:#8f341f}
+.access-title span{font-size:12px;font-weight:400;color:var(--pine)}
+.space-editor .visibility-options{grid-template-columns:repeat(3,minmax(0,1fr))}
+.space-editor .visibility-options button{min-width:0;min-height:54px}
+.space-editor .visibility-options small{display:block;white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+.space-editor .access-hint{color:#38544f}
+@media(max-width:760px) and (orientation:portrait){
+  .space-editor .edit-nav{margin-right:0;margin-bottom:8px}
+  .space-editor .edit-nav button{font-size:13px}
+}
+@media(max-height:500px) and (orientation:landscape){
+  .space-editor .edit-nav{margin-right:44px;margin-bottom:8px}
+  .space-editor .edit-nav button{font-size:13px;min-height:38px}
+}
+</style>

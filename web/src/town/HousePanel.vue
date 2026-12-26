@@ -7,6 +7,7 @@ import {
   Piano, Coffee, DoorClosed, CircleDashed, Snowflake, Telescope, GalleryVerticalEnd, Grid2X2, LampDesk
 } from 'lucide-vue-next'
 import { type Home, type Resident, type Item, type Design, type Zone, catalogue, palette, sets, themes, firstSpace, fits, snapshot, roomOf, roomLook, dragSet, layoutSet, zones, dyes, dyeNames, finishes } from './home'
+import { npcNames } from './npc'
 import { confirmAction } from '../confirmAction'
 import { mix, muted } from '../audioEngine'
 import { registerRoom } from './guard'
@@ -206,7 +207,22 @@ function edit(){
   panel.value='items'
   draw()
 }
-function toggle(key:Panel){panel.value=panel.value===key?'':key}
+const updatingVisits=ref(false)
+async function refreshVisits(){
+  if(!owner.value||updatingVisits.value)return
+  updatingVisits.value=true
+  try{
+    const current:Home=await props.call(path)
+    if(disposed||!current.mine||current.slot!==home.value.slot)return
+    home.value.visits=current.visits
+    home.value.npcVisits=current.npcVisits
+  }catch{if(!disposed)notice('来访记录暂时无法刷新，请稍后重试')}
+  finally{updatingVisits.value=false}
+}
+function toggle(key:Panel){
+  panel.value=panel.value===key?'':key
+  if(panel.value==='visits')void refreshVisits()
+}
 const readingHouse=ref(false)
 const canInherit=computed(()=>owner.value&&editing.value&&props.loadOldHouse&&props.previousHouses?.length)
 let queryId=0
@@ -541,10 +557,21 @@ defineExpose({pick,move,addPhoto,exit,flush})
             </div>
           </template>
           <template v-else-if="panel==='visits'">
-            <p>记下最近来访的 30 位小镇居民，每人只显示最近一次。</p>
+            <div class="hp-line"><strong>居民来访</strong><button class="hp-glass" :disabled="updatingVisits" @click="refreshVisits">{{updatingVisits?'更新中…':'刷新记录'}}</button></div>
+            <p>保留最近进屋的 30 位居民，每人显示最近一次。</p>
             <div class="hp-list">
               <div v-for="v in home.visits" :key="v.slot" class="hp-line"><Footprints/>{{v.nickname}}<time>{{format(v.at)}}</time></div>
               <p v-if="!home.visits.length">还没有邻居来串门。</p>
+            </div>
+            <div v-if="home.npcVisits" class="hp-footsteps">
+              <strong>门前足迹</strong>
+              <p>小镇模拟人物只在门口停留，不会进屋。保留近 6 小时内最近 12 次足迹。</p>
+              <div class="hp-list">
+                <div v-for="visit in home.npcVisits" :key="visit.at" class="hp-line">
+                  <PawPrint/>{{npcNames[visit.id]}}<time>{{format(visit.at/1000)}}</time>
+                </div>
+                <p v-if="!home.npcVisits.length">门前还没有留下足迹。</p>
+              </div>
             </div>
           </template>
           <template v-else-if="panel==='notes'">

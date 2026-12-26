@@ -1,6 +1,13 @@
 /* On the real tree, the invitation's height depends on the greeting and opening time. */
 .stage .real{text-shadow:0 1px 3px #061934af,0 2px 10px #06193496}
 .real .opening-time .when{white-space:nowrap}
+.real .space-scope{
+  color:var(--ep-gold);font:500 14px/1.35 var(--sans);gap:7px;min-height:40px;
+  padding:0 12px;border-radius:22px;border:1px solid var(--ep-rim);background:var(--ep-glass)
+}
+.real .space-scope:hover{background:#123454}
+.real .space-scope span{color:var(--ep-cream);border-left:1px solid var(--ep-rim);padding-left:9px}
+.real .space-scope .lucide{width:16px;height:16px}
 .real.long h1{text-wrap:balance}
 @media(min-width:761px) and (aspect-ratio > 9/10){
   .real+.showcase:has(.pager) .tree-wrap{bottom:calc(2.6% + 54px)}
@@ -37,6 +44,7 @@
   }
   .stage .intro.real{position:static;translate:none;text-align:center;width:94%;justify-self:center}
   .stage .real h1{margin:5px auto 7px;text-wrap:balance}
+  .stage .real .space-scope{font-size:12px;min-height:36px;padding:0 10px;gap:6px}
   .world:has(.real)>.sky:after{
     content:'';position:absolute;inset:0;
     background:linear-gradient(180deg,#06193250 12%,#06193228 23%,transparent 36%);pointer-events:none

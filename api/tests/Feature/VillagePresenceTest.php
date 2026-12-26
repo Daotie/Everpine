@@ -104,6 +104,24 @@ final class VillagePresenceTest extends TestCase
         $this->postJson($url,$this->beat(4))->assertOk()->assertJsonCount(0,'peers');
     }
 
+    public function test_unchanged_authorized_roster_can_be_acknowledged_by_digest(): void
+    {
+        [$root,$a,$b] = $this->village();
+        $url = $root.'/presence';
+        $this->withToken($a)->postJson($url,$this->beat(1))->assertOk();
+
+        $first = $this->withToken($b)->postJson($url,$this->beat(1))->assertOk();
+        $digest = $first->json('peersDigest');
+        $this->assertIsString($digest);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $digest);
+        $first->assertJsonCount(1, 'peers');
+
+        // The server still rebuilds and privacy-filters the roster. The null
+        // marker only suppresses an identical authorized array on the wire.
+        $this->withToken($b)->postJson($url, $this->beat(2)+['peerDigest'=>$digest])
+            ->assertOk()->assertJsonPath('peers', null)->assertJsonPath('peersDigest', $digest);
+    }
+
     private function campBeat(int $seq, ?string $action = null, ?int $id = null, ?string $activity = null): array
     {
         $data = $this->beat($seq);
@@ -272,6 +290,147 @@ final class VillagePresenceTest extends TestCase
                 ->assertJsonPath('camp.heat',$i)->assertJsonPath('camp.bonus',0)
                 ->assertJsonPath('camp.waitingForPartner',false)->assertJsonPath('camp.celebrating',$i===6);
         }
+    }
+
+    private function crewBeat(int $seq, ?string $op = null, ?int $order = null, ?int $i = null, ?int $id = null): array
+    {
+        $data = $this->campBeat($seq, activity:'bakery');
+        if ($op) {
+            $data['crew'] = ['op'=>$op, 'id'=>$id ?? $seq];
+            if ($order !== null) $data['crew']['order'] = $order;
+            if ($i !== null) $data['crew']['i'] = $i;
+        }
+        return $data;
+    }
+
+    public function test_bakery_requires_valid_station_opt_in_role_and_exclusive_seats(): void
+    {
+        [$root,$a,$b] = $this->village();
+        $url = $root.'/presence';
+        $this->withToken($a);
+        foreach ([
+            ['op'=>'baker','id'=>1,'served'=>3], ['op'=>'serve','id'=>1],
+            ['op'=>'bake','id'=>1,'order'=>1], ['op'=>'spread','id'=>1,'order'=>1,'i'=>3],
+            ['op'=>'brew','id'=>1,'order'=>'1'], ['op'=>'baker','id'=>'1'],
+            ['op'=>'other','id'=>1], ['op'=>null,'id'=>1], ['op'=>['oven'],'id'=>1],
+        ] as $invalid) {
+            $this->postJson($url,$this->crewBeat(1)+['crew'=>$invalid])->assertUnprocessable();
+        }
+        $this->postJson($url,$this->crewBeat(1,'server')+['camp'=>['action'=>'join','id'=>1]])->assertUnprocessable();
+        $this->postJson($url,array_replace($this->crewBeat(1,'baker'),['mode'=>'friends']))
+            ->assertOk()->assertJsonPath('crew',['error'=>'private']);
+        $this->postJson($url,$this->beat(2)+['crew'=>['op'=>'baker','id'=>2]])->assertOk()
+            ->assertJsonPath('crew',['error'=>'distance']);
+        $this->postJson($url,$this->campBeat(3,'join',activity:'bakery'))->assertOk()->assertJsonPath('camp.seat',0);
+        $this->postJson($url,$this->crewBeat(4,'baker'))->assertOk()->assertJsonPath('crew',['error'=>'seat']);
+        $this->postJson($url,$this->campBeat(5,'leave',activity:'bakery'))->assertOk();
+        $n = $this->postJson($url,$this->crewBeat(6,'baker'))->assertOk()->assertJsonPath('crew.role','baker')
+            ->assertJsonPath('crew.paired',false)->assertJsonPath('camp.seat',-1)->json('crew.number');
+        $this->postJson($url,$this->crewBeat(7,'bake',$n,0))->assertOk()->assertJsonPath('crew.error','waiting');
+        $this->withToken($b)->postJson($url,$this->crewBeat(1))->assertOk()->assertJsonPath('crew',null)
+            ->assertJsonMissingPath('peers.0.crew')->assertJsonMissingPath('peers.0.campSeat');
+        $this->postJson($url,$this->crewBeat(2,'baker'))->assertOk()->assertJsonPath('crew',['error'=>'taken']);
+        $this->postJson($url,$this->crewBeat(3,'baker',id:2))->assertOk()->assertJsonPath('crew',['error'=>'taken']);
+        $different = $this->crewBeat(4,'server');
+        $different['sites']['bakery'] = 112;
+        $this->postJson($url,$different)->assertOk()->assertJsonPath('crew',['error'=>'distance']);
+        $this->postJson($url,$this->crewBeat(5,'server'))->assertOk()->assertJsonPath('crew.paired',true);
+        $this->postJson($url,$this->crewBeat(6,'bake',$n,0))->assertOk()->assertJsonPath('crew.error','role');
+        $this->postJson($url,$this->crewBeat(7,'baker'))->assertOk()
+            ->assertJsonPath('crew.error','taken')->assertJsonPath('crew.role','server');
+        $this->postJson($url,array_replace($this->crewBeat(8),['mode'=>'friends']))->assertOk()->assertJsonPath('crew',null);
+        $this->withToken($a)->postJson($url,$this->crewBeat(8))->assertOk()->assertJsonPath('crew.paired',false);
+        $this->postJson($url,$this->beat(9))->assertOk()->assertJsonPath('crew',null);
+        $this->withToken($b)->postJson($url,$this->crewBeat(9,'baker'))->assertOk()->assertJsonPath('crew.role','baker');
+    }
+
+    public function test_two_stations_share_orders_and_finish_once_then_vote_together(): void
+    {
+        [$root,$a,$b,,$invite] = $this->village();
+        [$tree,$c] = $this->tree('落雪');
+        $this->withToken($c)->postJson($root.'/join',['treeId'=>$tree,'inviteCode'=>$invite])->assertOk();
+        $url = $root.'/presence';
+        $this->withToken($a)->postJson($url,$this->crewBeat(1,'baker'))->assertOk();
+        $ticket = $this->withToken($b)->postJson($url,$this->crewBeat(1,'server'))->assertOk()
+            ->assertJsonPath('crew.paired',true)->assertJsonPath('crew.order.recipe',0)
+            ->assertJsonPath('crew.order.topping',0)->assertJsonPath('crew.order.drink',true)->json('crew.order');
+        $seq = 1;
+        foreach ([42,36,30] as $idx=>$limit) {
+            ['id'=>$n, 'recipe'=>$recipe, 'topping'=>$topping, 'drink'=>$drink] = $ticket;
+            $this->assertSame($idx !== 1, $drink);
+            $this->withToken($a)->postJson($url,$this->crewBeat(++$seq,'bake',$n,($recipe+1)%3))->assertOk()
+                ->assertJsonPath('crew.error','recipe')->assertJsonPath('crew.patience',$limit);
+            $this->postJson($url,$this->crewBeat(++$seq,'bake',$n,$recipe))->assertOk()->assertJsonPath('crew.error',null);
+            $this->withToken($b)->postJson($url,$this->crewBeat(++$seq,'brew',$n))->assertOk()
+                ->assertJsonPath('crew.ovens.0.recipe',$recipe)->assertJsonPath('crew.brewing',3);
+            $this->postJson($url,$this->crewBeat(++$seq,'pour',$n))->assertOk()->assertJsonPath('crew.error','early');
+            $this->withToken($a)->postJson($url,$this->crewBeat(++$seq,'oven',$n))->assertOk()->assertJsonPath('crew.error','early');
+            $this->travel(4)->seconds();
+            $this->postJson($url,$this->crewBeat(++$seq,'oven',$n))->assertOk()->assertJsonPath('crew.plate',$recipe)
+                ->assertJsonPath('crew.cups',1);
+            $this->withToken($b)->postJson($url,$this->crewBeat(++$seq,'spread',$n,($topping+1)%3))->assertOk();
+            $this->postJson($url,$this->crewBeat(++$seq,'serve',$n))->assertOk()->assertJsonPath('crew.error','flavor');
+            $this->postJson($url,$this->crewBeat(++$seq,'spread',$n,$topping))->assertOk();
+            $this->postJson($url,$this->crewBeat(++$seq,'pour',$n))->assertOk()->assertJsonPath('crew.drink',true);
+            if (!$drink) {
+                $this->postJson($url,$this->crewBeat(++$seq,'serve',$n))->assertOk()->assertJsonPath('crew.error','drink');
+                $this->postJson($url,$this->crewBeat(++$seq,'undo',$n))->assertOk()->assertJsonPath('crew.cups',1);
+            }
+            $ticket = $this->postJson($url,$this->crewBeat(++$seq,'serve',$n))->assertOk()
+                ->assertJsonPath('crew.served',$idx+1)->assertJsonPath('crew.earned',$idx===2)
+                ->assertJsonMissingPath('crew.earnedBy')->assertJsonMissingPath('crew.preparedBy')->json('crew.order');
+            $previous = $seq;
+            $this->postJson($url,$this->crewBeat(++$seq,'serve',$n,id:$previous))->assertOk()
+                ->assertJsonPath('crew.error',null)->assertJsonPath('crew.served',$idx+1);
+            $this->postJson($url,$this->crewBeat(++$seq,'serve',$n))->assertOk()->assertJsonPath('crew.error','stale');
+            $this->withToken($a)->postJson($url,$this->crewBeat(++$seq))->assertOk()
+                ->assertJsonPath('crew.served',$idx+1)->assertJsonPath('crew.earned',$idx===2);
+        }
+        $this->postJson($url,$this->crewBeat(++$seq,'leave'))->assertOk()->assertJsonPath('crew',null);
+        $this->withToken($c)->postJson($url,$this->crewBeat(1,'baker'))->assertOk()
+            ->assertJsonPath('crew.served',3)->assertJsonPath('crew.earned',false);
+        $this->postJson($url,$this->crewBeat(2,'again',$n))->assertOk()
+            ->assertJsonPath('crew.again',true)->assertJsonPath('crew.served',3);
+        $this->withToken($b)->postJson($url,$this->crewBeat(++$seq,'again',$n))->assertOk()
+            ->assertJsonPath('crew.number',$n+1)->assertJsonPath('crew.served',0)->assertJsonPath('crew.again',false)
+            ->assertJsonPath('crew.earned',false)->assertJsonPath('crew.drink',false)->assertJsonPath('crew.plate',-1);
+        $this->withToken($c)->postJson($url,$this->crewBeat(3))->assertOk()->assertJsonPath('crew.again',false);
+    }
+
+    public function test_counter_pauses_at_expiry_or_hidden_and_resumes_with_a_replacement(): void
+    {
+        [$root,$a,$b,,$invite] = $this->village();
+        [$tree,$c] = $this->tree('替班');
+        $this->withToken($c)->postJson($root.'/join',['treeId'=>$tree,'inviteCode'=>$invite])->assertOk();
+        $url = $root.'/presence';
+        $this->freezeTime();
+        $this->withToken($a)->postJson($url,$this->crewBeat(1,'baker'))->assertOk();
+        $n = $this->withToken($b)->postJson($url,$this->crewBeat(1,'server'))->assertOk()->json('crew.number');
+        $this->withToken($a)->postJson($url,$this->crewBeat(2,'bake',$n,0))->assertOk();
+        $this->travel(7)->seconds();
+        $this->postJson($url,$this->crewBeat(3))->assertOk()->assertJsonPath('crew.paired',true);
+        $this->travel(6)->seconds();
+        $this->postJson($url,$this->crewBeat(4))->assertOk()->assertJsonPath('crew.paired',false)
+            ->assertJsonPath('crew.ovens.0.elapsed',10)->assertJsonPath('crew.order.left',32);
+        $this->travel(5)->seconds();
+        $this->withToken($c)->postJson($url,$this->crewBeat(1,'server'))->assertOk()
+            ->assertJsonPath('crew.number',$n)->assertJsonPath('crew.paired',true)->assertJsonPath('crew.order.left',32);
+        $this->postJson($url,$this->beat(2,'hidden'))->assertOk()->assertJsonPath('crew',null)->assertJsonCount(0,'peers');
+        $this->travel(3)->seconds();
+        $this->withToken($a)->postJson($url,$this->crewBeat(5))->assertOk()->assertJsonPath('crew.paired',false)
+            ->assertJsonPath('crew.ovens.0.elapsed',10)->assertJsonPath('crew.order.left',32);
+        $this->withToken($b)->postJson($url,$this->crewBeat(2,'server'))->assertOk()->assertJsonPath('crew.paired',true);
+        $this->travel(4)->seconds();
+        $this->withToken($a)->postJson($url,$this->crewBeat(6,'oven',$n))->assertOk()
+            ->assertJsonPath('crew.ovens.0.recipe',-1)->assertJsonPath('crew.plate',-1);
+        $this->withToken($b)->postJson($url,$this->crewBeat(3))->assertOk()->assertJsonPath('crew.paired',true);
+        for ($i=0; $i<4; ++$i) {
+            $this->travel(7)->seconds();
+            foreach ([$a,$b] as $token) $this->withToken($token)->postJson($url,$this->crewBeat(7+$i))->assertOk()
+                ->assertJsonPath('crew.paired',true);
+        }
+        $this->postJson($url,$this->crewBeat(11,'serve',$n))->assertOk()->assertJsonPath('crew.missed',1)
+            ->assertJsonPath('crew.number',$n+1)->assertJsonPath('crew.error','stale')->assertJsonPath('crew.served',0);
     }
 
     public function test_pose_is_strictly_bounded(): void

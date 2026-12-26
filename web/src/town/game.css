@@ -33,7 +33,7 @@
 .t-dock,.t-focus,.t-toast,.t-wait{left:50%;translate:-50% 0}
 .t-dock{bottom:max(20px,env(safe-area-inset-bottom));padding:6px;white-space:nowrap;gap:2px}
 .t-game .t-dock button:not(.t-primary),.t-game .t-focus button:not(.t-primary),.t-game .t-sheet button{background:#ffffff0b!important;border-color:transparent!important;box-shadow:none!important;backdrop-filter:none!important}
-.t-game .t-primary{background:linear-gradient(125deg,#fff1bc,#efc079)!important;color:#312e2e!important;font-weight:600!important}
+.t-game .t-primary,.t-game .t-sheet button.t-primary{background:linear-gradient(125deg,#fff1bc,#efc079)!important;color:#312e2e!important;font-weight:600!important}
 .t-mini{left:20px;bottom:max(20px,env(safe-area-inset-bottom));border-radius:50%;width:135px;height:135px;background:#102e47bd;outline:1px solid #ffdfa389;outline-offset:-6px;cursor:crosshair}
 .t-focus{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 70px);border-radius:24px;width:min(365px,94vw);padding:16px;flex-wrap:wrap}
 .t-focus div{flex:1}

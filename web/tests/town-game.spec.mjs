@@ -34,6 +34,10 @@ async function createTreeUi(page, nickname, immediate = false) {
   if (immediate) await dlg.getByRole('button', { name: '随时可拆' }).click()
   await dlg.getByLabel('在此浏览器记住树主密钥').check()
   await dlg.getByRole('button', { name: '种下我的树' }).click()
+  const dateConfirmation = page.getByRole('dialog', { name: '确认拆信日期' })
+  if (await dateConfirmation.isVisible().catch(() => false)) {
+    await dateConfirmation.getByRole('button', { name: '确认拆信日期' }).click()
+  }
   await expect(dlg.getByText('树种好了！请备份密钥')).toBeVisible({ timeout: 10000 })
   await dlg.getByRole('button', { name: '进入我的树' }).click()
 }
@@ -58,6 +62,123 @@ async function home(p) {
   await click(p,'进屋装修')
   await expect(button(p,'装修')).toBeVisible()
 }
+async function streetAndBakery(page,guest){
+  // These are separate browser sessions, with real village memberships.
+  await expect(page.locator('.t-name-tag')).toContainText('雪鸮')
+  await guest.locator('.t-name-tag').tap()
+  await expect(guest.locator('.t-peer-name')).toContainText('云杉')
+  await click(guest,'挥手问好')
+  await expect(page.locator('.t-name-tag')).toBeVisible()
+  await page.locator('.t-name-tag').click()
+  await expect(page.locator('.t-sheet')).toContainText('正在招手')
+  await click(guest,'结束招手')
+  await click(page,'一起走')
+  await expect(page.locator('.t-companion-walk')).toContainText('雪鸮')
+  const poses=new Map()
+  for(const p of [page,guest])p.on('request',req=>{
+    if(req.url().endsWith('/presence')&&req.postDataJSON()?.pose)poses.set(p,req.postDataJSON().pose)
+  })
+  // A map reset only changes the camera. Have the leader actually walk.
+  await guest.locator('.t-world').focus()
+  await guest.keyboard.down('s')
+  await guest.waitForTimeout(1400)
+  await guest.keyboard.up('s')
+  await expect.poll(()=>{
+    const a=poses.get(page),b=poses.get(guest)
+    return a&&b&&b.z>7?Math.hypot(a.x-b.x,a.z-b.z):100
+  }).toBeLessThan(3)
+  await shot(page,'walking')
+  await page.keyboard.press('d')
+  await expect(page.locator('.t-companion-walk')).toHaveCount(0)
+  await click(guest,'鸟瞰广场')
+  await expect(button(guest,'返回人物视角')).toBeVisible()
+  expect(poses.get(guest).z).toBeGreaterThan(7)
+  await click(guest,'人物与同屏')
+  await click(guest,'走到钟楼广场')
+  await expect.poll(()=>Math.hypot(poses.get(guest).x,poses.get(guest).z-3.3)).toBeLessThan(.1)
+  await expect(button(guest,'展开鸟瞰地图')).toBeVisible()
+  await click(page,'人物与同屏')
+  await click(page,'一起走')
+  await expect(page.locator('.t-companion-walk')).toBeVisible()
+  await page.locator('.t-mini').click()
+  await expect(page.locator('.t-companion-walk')).toHaveCount(0)
+  await click(page,'返回人物视角')
+  await click(page,'小镇生活')
+  await page.locator('.t-sheet .resident').filter({hasText:'沿街见闻'}).click()
+  await expect(page.locator('.t-local').first()).toBeVisible()
+  await shot(page,'street')
+  await page.locator('.t-local').first().click()
+  await expect(page.locator('.t-sheet h2')).toHaveText(/^(松果|栗子|小铃)$/)
+  await page.locator('.t-sheet .t-primary').click()
+  if(await page.locator('.t-sheet .t-primary').isVisible())await page.locator('.t-sheet .t-primary').click()
+  await expect(page.locator('.t-playing-action')).toBeVisible()
+  await page.locator('.t-playing-action button').first().click()
+  for(const p of [page,guest]){
+    await click(p,'小镇生活')
+    await p.locator('.t-sheet .resident').filter({hasText:'麦香面包店'}).click()
+    await expect(button(p,'掌炉')).toBeEnabled()
+  }
+  const shopData=p=>p.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('ep.bakery.v1.')))
+  const before=await Promise.all([shopData(page),shopData(guest)])
+  await click(page,'掌炉')
+  await expect(page.locator('.crew')).toContainText('等一位配餐伙伴')
+  await click(guest,'掌炉')
+  await expect(guest.locator('.t-toast')).toContainText('已经有人')
+  await click(guest,'配餐')
+  await expect(page.locator('.crew.running')).toBeVisible()
+  await click(guest,'离岗')
+  await expect(page.locator('.crew')).toContainText('已暂停')
+  await click(guest,'配餐')
+  const crew=p=>p.locator('.crew')
+  const item=(p,id)=>crew(p).locator('[data-item="'+id+'"]')
+  const free=p=>expect(crew(p)).toHaveAttribute('aria-busy','false')
+  for(let n=0;n<3;n++){
+    for(const p of [page,guest]){
+      await expect(crew(p)).toContainText('出餐 '+n+' / 3')
+      await expect(crew(p).locator('.ticket')).toBeVisible()
+    }
+    const order=await crew(page).locator('.request').innerText()
+    const recipe=['黄油圆包','可颂','黑麦包'].findIndex(name=>order.includes(name))
+    const jam=['草莓酱','蜂蜜','奶油'].findIndex(name=>order.includes(name))
+    expect(recipe).toBeGreaterThanOrEqual(0)
+    expect(jam).toBeGreaterThanOrEqual(0)
+    console.log('crew order',n+1,order)
+    await item(page,'dough-'+recipe).dragTo(item(page,'oven-0'))
+    if(order.includes('可可'))await item(guest,'pot').tap()
+    await expect(crew(page).locator('.oven.ready')).toBeVisible()
+    await item(page,'oven-0').dragTo(item(page,'plate'))
+    await expect(crew(guest).locator('.tray')).toContainText(['黄油圆包','可颂','黑麦包'][recipe])
+    if(order.includes('可可')){
+      await expect(item(guest,'cup')).toContainText('拖上盘')
+      await item(guest,'cup').tap()
+      await item(guest,'plate').tap()
+      await expect(crew(page).locator('.tray')).toContainText('可可')
+    }
+    await free(guest)
+    await item(guest,'jam-'+jam).tap()
+    await item(guest,'plate').tap()
+    await expect(crew(guest).locator('.tray')).toContainText(['草莓酱','蜂蜜','奶油'][jam])
+    if(n===0)await shot(guest,'crew')
+    await item(guest,'plate').tap()
+    await crew(guest).locator('.ticket').tap()
+    await expect(crew(page)).toContainText('出餐 '+(n+1)+' / 3',{timeout:15000})
+  }
+  for(const p of [page,guest]){
+    await expect(crew(p)).toContainText('三份餐点都送到啦')
+    await expect(crew(p)).toContainText('已获得纪念品「分享面包」')
+    expect(await p.evaluate(()=>Object.entries(localStorage).some(([k,v])=>k.startsWith('ep.souvenirs.')&&v.includes('分享面包')))).toBe(true)
+  }
+  await click(page,'再来一轮')
+  await expect(crew(page)).toContainText('等伙伴确认')
+  await click(guest,'再来一轮')
+  for(const p of [page,guest]){
+    await expect(crew(p)).toContainText('出餐 0 / 3')
+    await click(p,'离岗')
+    await click(p,'关闭')
+  }
+  expect(await Promise.all([shopData(page),shopData(guest)])).toEqual(before)
+}
+
 test('Three.js town, real persistence, visits, mobile, privacy and fallback',async({browser,page})=>{
   test.setTimeout(600000)
   const guest=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'})
@@ -66,14 +187,15 @@ test('Three.js town, real persistence, visits, mobile, privacy and fallback',asy
     const client=p===page?'host':'guest'
     p.on('response',async r=>{
       if(!r.url().endsWith('/presence'))return
-      const action=r.request().postDataJSON()?.camp?.action
+      const action=r.request().postDataJSON()?.camp?.action||r.request().postDataJSON()?.crew?.op
       if(!action&&r.ok())return
-      const state=(await r.json().catch(()=>null))?.camp
+      const body=await r.json().catch(()=>null)
+      const state=body?.camp
       if(action==='join'&&r.ok()&&state?.seat>=0){
         const {sites,pose}=r.request().postDataJSON()
         seats.set(client,{sites,seat:state.seat,distance:Math.hypot(pose.x,pose.z)})
       }
-      console.log('presence',client,action||'pulse',r.status(),state?.seat,state?.error||'-')
+      console.log('presence',client,action||'pulse',r.status(),state?.seat,state?.error||body?.crew?.error||body?.crew?.role||'-')
     })
     p.on('requestfailed',r=>{if(r.url().endsWith('/presence'))console.log('presence failure',client,r.postDataJSON()?.camp?.action||'pulse',r.failure()?.errorText)})
     const safePath = url => new URL(url).pathname.replace(/(?:v-|[0-9a-f]{8}-)[a-zA-Z0-9-]+|[a-zA-Z0-9_-]{20,}/g, '…')
@@ -218,6 +340,9 @@ test('Three.js town, real persistence, visits, mobile, privacy and fallback',asy
     await expect(button(guest,'回家')).toBeVisible()
     await ready(guest)
     await shot(guest,'phone')
+    // Start beside one another even in layouts with a distant first home.
+    await page.reload()
+    await ready(page)
     // Two actual village memberships with separate credentials and one shared server cache.
     for (const device of [page,guest]) {
       await click(device,'人物与同屏')
@@ -227,7 +352,10 @@ test('Three.js town, real persistence, visits, mobile, privacy and fallback',asy
     for (const device of [page,guest]) {
       await expect(device.locator('.t-sheet [role="status"]')).toContainText('附近有 1 位居民',{timeout:45000})
     }
+    for(const device of [page,guest])await device.keyboard.press('Escape')
+    await streetAndBakery(page,guest)
     for(const device of [page,guest]){
+      await click(device,'人物与同屏')
       if(device===guest){
         await click(device,'烤火')
         await click(device,'结束烤火')
@@ -256,13 +384,14 @@ test('Three.js town, real persistence, visits, mobile, privacy and fallback',asy
     await click(page,'退出活动')
     for(const device of [page,guest])await click(device,'人物与同屏')
     await click(guest,'仅好友')
-    await expect(page.locator('.t-sheet [role="status"]')).toContainText('附近有 0 位居民')
-    await expect(guest.locator('.t-sheet [role="status"]')).toContainText('附近有 0 位居民')
+    await expect(page.locator('.t-sheet [role="status"]')).toContainText('附近还没看到其他居民')
+    await expect(guest.locator('.t-sheet [role="status"]')).toContainText('附近还没看到其他居民')
     for(const device of [page,guest]){
       await click(device,'隐身')
       await device.keyboard.press('Escape')
       await expect(device.locator('.t-sheet')).toHaveCount(0)
     }
+    for (const p of [page,guest])await expect(p.locator('.t-name-tag')).toHaveCount(0)
     await click(guest,'找朋友')
     await guest.getByPlaceholder('搜索居民昵称').fill('云杉')
     await guest.locator('.resident').filter({hasText:'云杉'}).click()
@@ -281,7 +410,8 @@ test('Three.js town, real persistence, visits, mobile, privacy and fallback',asy
     await click(guest,'出门')
     await home(page)
     await click(page,'来访')
-    await expect(page.locator('.hp-list')).toContainText('雪鸮')
+    await expect(page.locator('.hp-list').first()).toContainText('雪鸮')
+    await expect(page.locator('.hp-footsteps')).toContainText('门前足迹')
     await click(page,'访问权限')
     const privacy=page.waitForResponse(r=>save(r)&&r.request().postDataJSON().privacy==='private')
     await click(page,'仅自己')

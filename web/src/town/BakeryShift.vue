@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref} from 'vue'
-import {Pause,Play,Store,Timer,Coins} from 'lucide-vue-next'
+import {Pause,Play,Timer,Coins} from 'lucide-vue-next'
+import BakeryBench from './BakeryBench.vue'
 import BakeryStage from './BakeryStage.vue'
 import {act,burnAt,buy,duration,equipment,goal,newShop,pairBonus,pairWindow,patience,readyAt,restore,shopKey,start,tick,type Action} from './bakery'
 import {playNote} from './keyboard'
@@ -11,7 +12,11 @@ const key=shopKey(props.slug,props.slot)
 const shop=ref(newShop()),paused=ref(true),conflict=ref(false),temporary=ref(false)
 const root=ref<HTMLElement>()
 const f=computed(()=>shop.value.shift)
-const idleOvens=computed(()=>Array.from({length:shop.value.tools[0]?2:1},()=>({recipe:-1,elapsed:0})))
+const bench=ref<InstanceType<typeof BakeryBench>>()
+const selection=ref(-1)
+// An upgrade is visual only until the player explicitly installs it.
+const shownTools=computed(()=>shop.value.tools.map((v,i)=>v||(!f.value&&selection.value===i)))
+const idleOvens=computed(()=>Array.from({length:shownTools.value[0]?2:1},()=>({recipe:-1,elapsed:0})))
 const burnt=computed(()=>burnAt(shop.value))
 const toast=ref('')
 let toastTimer=0
@@ -23,6 +28,7 @@ function notify(text:string){
 let persisted:string|null=null,frame=0,last=0,savedAt=0
 const voice=new AbortController()
 function read(){
+ selection.value=-1
  conflict.value=false
  temporary.value=false
  try{
@@ -78,6 +84,7 @@ function run(now:number){
 }
 function resume(){
  if(!paused.value||conflict.value||document.hidden)return
+ selection.value=-1
  if(!f.value)start(shop.value)
  toast.value=''
  paused.value=false
@@ -93,7 +100,17 @@ function pause(){
  save()
  moveFocus()
 }
+// After a counter swipe mobile browsers can omit the synthetic click.
+// Release outside the button to cancel. Keep click for keyboard and mouse.
+function pauseOnTouch(event:TouchEvent){
+ const button=event.currentTarget as HTMLElement
+ const touch=event.changedTouches[0]
+ if(!touch||event.touches.length||event.changedTouches.length!==1)return
+ if(event.cancelable)event.preventDefault()
+ if(button.contains(document.elementFromPoint(touch.clientX,touch.clientY)))pause()
+}
 function escape(){
+ if(selection.value>=0&&bench.value){bench.value.cancel();return true}
  if(paused.value)return false
  pause()
  return true
@@ -111,9 +128,10 @@ function input(action:Action,i=0,target?:number){
  save()
 }
 function improve(i:number){
- if(conflict.value)return
+ if(conflict.value||f.value||selection.value!==i||shop.value.tools[i]||shop.value.coins<equipment[i].price)return
  buy(shop.value,i)
  save()
+ if(!conflict.value)void playNote(7,voice.signal)
 }
 function visibility(){if(document.hidden)pause()}
 function changed(e:StorageEvent){
@@ -139,7 +157,7 @@ onBeforeUnmount(()=>{
 })
 </script>
 <template>
- <section class="bake" :class="{working:!paused}" aria-label="麦香面包店经营" ref="root" tabindex="-1">
+ <section class="bake" :class="{working:!paused,inspecting:selection>=0}" aria-label="麦香面包店经营" ref="root" tabindex="-1">
   <p class="warning" v-if="temporary" role="status">无法使用本机存档。本次经营只保留到离开面包店。</p>
   <div v-if="conflict" class="ledger">
    <p role="alert">另一页更新了这家店，当前操作已暂停。载入本机记录后可以继续。</p>
@@ -153,15 +171,18 @@ onBeforeUnmount(()=>{
      <span>出餐 {{f.served}} / {{goal(shop)}}</span>
      <span><Coins/>+{{f.earnings}} 币</span>
      <span v-if="f.chain>1" class="chain">{{f.chain}} 连单</span>
-     <button v-if="!paused" aria-label="暂停营业" @click="pause"><Pause/></button>
+     <button v-if="!paused" aria-label="暂停营业" @touchend="pauseOnTouch" @click="pause"><Pause/></button>
     </template>
     <template v-else><span>最高 {{shop.record}} 单</span><strong>{{shop.coins}} 松果币</strong></template>
    </div>
-   <div class="window">
-    <BakeryStage :ovens="f?.ovens??idleOvens" :ready-at="readyAt" :burn-at="burnt"
+   <div class="worktop">
+    <div class="window">
+    <BakeryStage :tools="shownTools" :ovens="f?.ovens??idleOvens" :ready-at="readyAt" :burn-at="burnt"
      :orders="f?.orders??[]" :plate="f?.plate??-1" :topping="f?.topping??-1" :drink="!!f?.drink" :cups="f?.cups" :brewing="f?.brewing" :paused="paused"
      :patience="patience(shop)" :earnings="f?.earnings??0" :first="shop.day===1&&!f?.served"
      :message="toast" @act="input" @notice="notify"/>
+    </div>
+    <BakeryBench v-if="!f" ref="bench" :tools="shop.tools" :coins="shop.coins" :selection="selection" @preview="selection=$event" @install="improve"/>
    </div>
    <div class="menu" v-if="!f||paused">
     <div v-if="shop.report" class="ledger receipt" role="status">
@@ -175,14 +196,6 @@ onBeforeUnmount(()=>{
      <p>把面包拖进烤箱，烤好拖到盘里。蘸酱在面包上划一下，再把餐点递给客人。点奶锅煮可可，再把杯子拖到盘里。</p>
     </div>
     <button class="primary" @click="resume"><Play/>{{f?'继续营业':shop.report&&!shop.report.cleared?'再试一天':'开始营业'}}</button>
-    <template v-if="!f">
-     <strong class="shop-heading"><Store/>设备升级</strong>
-     <div class="tools">
-      <button v-for="(tool,i) in equipment" :key="i" :disabled="shop.tools[i]||shop.coins<tool.price" @click="improve(i)">
-       <b>{{tool.name}}</b><span>{{tool.help}}</span><em>{{shop.tools[i]?'已安装':'升级 · '+tool.price+' 币'}}</em>
-      </button>
-     </div>
-    </template>
     <p class="fine">也可依次点选物件和目标，或用 Tab 和回车操作。<template v-if="!temporary">进度保存在这台设备上。</template></p>
    </div>
   </template>
@@ -202,20 +215,17 @@ onBeforeUnmount(()=>{
 </style>
 <style scoped>
 .bake{--wheat:#ffdfa3;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;outline:none;color:#fcf1da;font-size:14px}
-.shift,.shift span,.shop-heading{display:flex;align-items:center;gap:6px;min-width:0}
+.shift,.shift span{display:flex;align-items:center;gap:6px;min-width:0}
 .shift{min-height:32px;justify-content:space-between;font-variant-numeric:tabular-nums;white-space:nowrap;gap:4px}
-.shift strong,.brief strong,.ledger strong,.shop-heading,.shift svg{color:var(--wheat)}
-.window{border-radius:16px;overflow:hidden;background:#594038;height:clamp(170px,33dvh,350px)}
+.shift strong,.brief strong,.ledger strong,.shift svg{color:var(--wheat)}
+.worktop{position:relative;display:grid;min-width:0;min-height:0;gap:7px;--counter-height:clamp(180px,35dvh,350px)}
+.window{border-radius:16px;overflow:hidden;background:#594038;height:var(--counter-height)}
 .menu,.brief,.ledger{display:grid;gap:8px}
-.brief p,.fine,.receipt span,.tools span{color:#d2e0e9;font-size:13px;line-height:1.55}
+.brief p,.fine,.receipt span{color:#d2e0e9;font-size:13px;line-height:1.55}
 .bake .fine{text-align:center;font-size:12px}
 .t-game .t-sheet .bake .menu button{min-width:0!important;min-height:44px;padding:5px 9px;gap:5px;line-height:1.35;font-size:14px;border-radius:13px}
 .t-game .t-sheet .bake .shift button{width:44px;border-radius:50%;height:42px}
 .t-game .t-sheet .bake .menu .primary{background:var(--wheat)!important;color:#3e281b;font-weight:650;border-radius:28px;min-height:48px;font-size:16px}
-.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-.t-game .t-sheet .bake .tools button{flex-direction:column;align-items:stretch}
-.tools button:disabled{opacity:.86}
-.tools em{font-size:12px;font-style:normal;color:var(--wheat);margin-top:auto}
 .bake .brief .pair-info,.shift .chain{color:#a1e5d1}
 .bake span.urgent,.warning{color:#ffb6a0}
 .bake.working{gap:0;height:min(100dvh,840px,calc(167vw + 84px));grid-template-rows:auto minmax(0,1fr);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:#173839}
@@ -224,17 +234,23 @@ onBeforeUnmount(()=>{
 .working .window{height:auto;min-height:0;border-radius:0}
 .working .shift{padding:3px 1.5% 3px 3%;font-size:clamp(13px,1.6vw,18px);font-weight:600;background:#123337}
 @media(max-width:540px),(max-height:730px){
- .bake,.menu,.brief,.tools{gap:5px}
+ .bake,.menu,.brief{gap:5px}
  .bake,.t-game .t-sheet .bake .menu button{font-size:12px}
  .t-game .t-sheet .bake .menu button{padding-inline:4px!important;gap:3px}
- .tools span{font-size:11px}
 }
 @media(max-width:450px){.working .shift .chain,.working .shift svg:not(button svg){display:none}}
 @media(max-height:680px) and (orientation:landscape){
  .bake:not(.working){grid-template-columns:minmax(0,4fr) minmax(0,5fr);column-gap:12px;align-items:start}
  .bake:not(.working) .menu{grid-column:2;grid-row:1/span 2}
- .bake:not(.working) .window{height:clamp(150px,50dvh,285px)}
+ .bake:not(.working) .worktop{--counter-height:clamp(156px,50dvh,285px)}
+ .bake.inspecting .worktop{display:contents}
+ .bake.inspecting .window{position:relative;grid-area:2/1;height:clamp(156px,50dvh,285px)}
+ .bake.inspecting .menu{grid-area:3/1/4/-1}
+ .bake.inspecting :deep(.bench){position:relative;grid-area:2/1;height:clamp(156px,50dvh,285px)}
+ .bake.inspecting :deep(.fitting){grid-area:1/2/3/3;align-self:center;gap:8px;flex-wrap:wrap}
+ .bake.inspecting :deep(.fitting>div){min-width:100%;gap:3px}
  .warning{grid-column:1/-1}
+ .bake.inspecting:has(.warning) .warning{grid-row:4}
 }
 @media(max-height:450px){
  .working .shift{padding-block:0;font-size:13px}

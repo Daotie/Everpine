@@ -92,7 +92,7 @@ onMounted(()=>{
  size.observe(el)
  seen.observe(el)
  // Stay idle when paused. Reduced motion only needs a new frame at a visible change.
- watch(()=>[drag.value?.x,drag.value?.y,props.paused,props.drink,props.plate,props.topping,props.brewing?1:0,props.cups,
+ watch(()=>[drag.value?.x,drag.value?.y,props.paused,props.tools?.join(','),props.ovens.length,props.drink,props.plate,props.topping,props.brewing?1:0,props.cups,
   ...props.ovens.flatMap(o=>[o.recipe,o.elapsed>=props.burnAt?'burnt':o.elapsed>=props.readyAt?'ready':'raw']),
   ...props.orders.map(o=>o.id)].join('/'),queue)
  function lost(){cancel();unavailable.value=true}
@@ -114,7 +114,7 @@ onMounted(()=>{
 onBeforeUnmount(()=>{cancel();release?.()})
 </script>
 <template>
- <div class="workshop" :class="{preview:paused}">
+ <div class="workshop" :class="{preview:paused}" :data-gear="tools?.map(v=>Number(v)).join('')">
   <div class="counter" :class="{flat:unavailable,carrying:!!drag}" @pointerdown="down" @pointermove="move" @pointerup="up"
    @pointercancel="interrupted" @lostpointercapture="interrupted" @click="keyboard" @contextmenu.prevent @dragstart.prevent>
    <canvas v-show="!unavailable" class="bakery-stage" ref="canvas" aria-hidden="true"/>
@@ -144,7 +144,7 @@ onBeforeUnmount(()=>{cancel();release?.()})
     </button>
     <button data-item="plate" class="prop dish" :class="visual('plate')" :aria-label="'瓷盘，'+tray">
      <template v-if="unavailable">
-      <BakeryIcon class="standin" name="plate"/>
+      <BakeryIcon class="standin" name="plate" :class="{insulated:tools?.[1]}"/>
       <BakeryIcon v-if="plate>=0" class="food" :name="'dough-'+plate"/>
       <BakeryIcon v-if="topping>=0" class="flavor" :name="'jam-'+topping"/>
      </template>
@@ -159,6 +159,7 @@ onBeforeUnmount(()=>{cancel();release?.()})
     </button>
     <button data-item="pot" class="prop pot" :class="[visual('pot'),{ready:!!cups&&!drink}]" :aria-label="brewing?'正在煮可可':cups?'装可可':'煮可可'">
      <BakeryIcon v-if="unavailable" class="standin" name="pot"/>
+     <BakeryIcon v-if="unavailable&&tools?.[2]" class="twin" name="cup"/>
      <span class="sign">{{brewing?'煮制 '+Math.ceil(brewing)+'s':drink?'放回可可':cups?'可可 ×'+cups:'煮可可'}}</span>
     </button>
     <button v-for="(item,i) in station" :key="item.id" class="prop provision" :data-item="item.id"
@@ -257,6 +258,8 @@ onBeforeUnmount(()=>{cancel();release?.()})
 .t-game .t-sheet .counter .bin-check button:last-child{background:#93381c!important}
 .counter.flat{background:linear-gradient(#2c5060,#87bece 40%,#502d20 40% 42%,#c77d4e 42%,#92522d 71%,#5f3529 71% 73%,#9f5733 73% 93%,#683424 93%)}
 .flat .prop .standin{width:82%;height:80%}
+.flat .prop .insulated{background:#215c54;border:3px solid #ffc874;border-radius:20%;height:60%}
+.flat .pot .twin{position:absolute;width:37%;height:48%;bottom:18%;left:0}
 .flat .ticket .standin{position:absolute;bottom:0;height:55%}
 .flat .dish .food,.flat .oven .food,.flat .flavor,.flat .held{position:absolute;width:52%;height:52%}
 .flat .flavor{width:32%;right:5%}

@@ -3,7 +3,7 @@ import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {strict as assert} from 'node:assert'
 import {newShop,start,shopKey} from '../src/town/bakery.ts'
-const file=pathToFileURL(resolve(import.meta.dirname,'../../../麦香面包店.html')).href
+const file=pathToFileURL(process.argv[2]?resolve(process.argv[2]):resolve(import.meta.dirname,'../../../麦香面包店.html')).href
 const key=shopKey('offline-preview',null)
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
 const errors=[]
@@ -35,6 +35,63 @@ async function open(shop,width=1366,height=840){
  return {page,shot,item,click,data,drag}
 }
 try{
+ {
+  const shop=newShop()
+  shop.coins=126
+  const {page,shot,data,click}=await open(shop,390,844)
+  const station=i=>page.locator('[data-station="'+i+'"]')
+  const wrench=page.locator('.wrench')
+  const gear=()=>page.locator('.workshop').getAttribute('data-gear')
+  await station(0).tap()
+  await expect(page.locator('.oven')).toHaveCount(2)
+  await shot('preview')
+  assert.equal((await data()).coins,126)
+  await page.keyboard.press('Escape')
+  expect(await gear()).toBe('000')
+  await expect(station(0)).toBeFocused()
+  await station(0).tap()
+  await wrench.dragTo(station(1))
+  assert.equal((await data()).coins,126)
+  await wrench.dragTo(station(0))
+  await expect(wrench).toHaveCount(0)
+  assert.equal((await data()).coins,78)
+  await station(1).press('Enter')
+  await wrench.press('Enter')
+  assert.equal((await data()).coins,42)
+  await station(2).tap()
+  await page.setViewportSize({width:568,height:320})
+  await expect(wrench).toBeInViewport({ratio:.99})
+  await expect(station(2)).toBeInViewport({ratio:.99})
+  await shot('upgrade-short')
+  await wrench.tap()
+  assert.equal((await data()).coins,0)
+  await page.reload()
+  expect(await gear()).toBe('111')
+  for(const [width,height] of [[320,568],[390,844],[844,390],[1366,840]]){
+   await page.setViewportSize({width,height})
+   await page.waitForTimeout(170)
+   await shot('gear-'+width)
+   const sizes=await page.locator('.spot').evaluateAll(all=>all.map(el=>[el.clientWidth,el.clientHeight,el.scrollWidth]))
+   assert(sizes.every(([w,h,sw])=>w>=44&&h>=44&&sw<=w+1))
+  }
+  await station(2).tap()
+  await expect(wrench).toHaveCount(0)
+  await click('开始营业')
+  await expect(page.locator('.spot')).toHaveCount(0)
+  await expect(page.locator('.oven')).toHaveCount(2)
+  await click('暂停营业')
+  await expect(page.locator('.spot')).toHaveCount(0)
+  await page.close()
+  console.log('PASS preview, cancel, wrong drop, drag install, keyboard and touch, exact balance, persistence, no mid-shift changes')
+ }
+ {
+  const {page}=await open(newShop(),320,568)
+  await page.locator('[data-station="1"]').tap()
+  await expect(page.locator('.fitting')).toContainText('还差 36 松果币')
+  await expect(page.locator('.wrench')).toHaveCount(0)
+  await page.close()
+  console.log('PASS zero balance')
+ }
  {
   const {page,shot,item,click,data,drag}=await open()
   await expect(page.locator('.bake canvas')).toBeVisible()

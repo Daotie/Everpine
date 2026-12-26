@@ -2,6 +2,8 @@
 
 *A little warmth, privately shared.*
 
+**语言 / Language** · [简体中文](README.md) · [English](README.en.md)
+
 在冬枝种一棵圣诞树，把分享链接交给朋友。来访者可以选信纸、挂件和礼物，留下一封按时拆开的信。你也可以在冬日小镇里布置自己的小屋，邀请朋友一起探索。
 
 | 目录 | 内容 |

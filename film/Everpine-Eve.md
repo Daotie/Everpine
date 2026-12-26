@@ -13,6 +13,12 @@
 | 27.6–31.8 秒 | 俯视镜头推至钟楼广场，两人走近、招手。画面提示同屏需要主动开启 |
 | 31.8–36 秒 | 品牌、站点与署名 |
 
+## 转场
+
+八处换镜分别保留约 0.76 至 1.05 秒的衔接时间。开场从雪景球内展开树形，邀请链接的光迹引出挂件。立体可可杯缩成信纸上的印花，盖好火漆的信封沿弧线飞到树枝上。杯子从枝头移到钟面，等到八点再展开信封。读完信，画面从右向左带出钟楼广场，片尾的近景雪花接入署名。四款信纸渐变换色，选中环跟随滑动，定稿后再落笔。
+
+对新版和旧版的 1,080 帧分别缩至 288×162，逐帧计算相邻画面的像素通道绝对差均值。原版 12.6 秒换纸时单帧差值达到 43.32，新版 12.3 至 13.55 秒内最高为 6.78。该指标用于定位突变，另抽看每处转场的首尾和中间帧。两版音频流的 SHA-256 相同，音画均从零秒开始，时长均为 36 秒。
+
 ## 视觉和声音
 
 毛笔标题使用项目已有的马善政字体，信笺与结尾短句用华文行楷。日期、时间和操作提示保留清楚的常规字体。沿用项目原创乐曲《檐下微光》。画面为功能动画，时间、邀约和人物均为演示，不涉及站内用户数据。实际操作与可见范围由站内设置决定。
@@ -28,10 +34,11 @@ npm --prefix web ci
 npm install --prefix .runtime/film --no-save @napi-rs/canvas@0.1.80
 node film/score.cjs
 node film/eve-models.cjs render
+node film/launch.cjs edits --eve
 node film/launch.cjs --eve
 node film/launch.cjs render --eve
 ffprobe -v error -show_entries stream=codec_name,pix_fmt,width,height,avg_frame_rate,nb_frames,duration,sample_rate,channels film/Everpine-Eve.mp4
 ffmpeg -v error -xerror -i film/Everpine-Eve.mp4 -f null -
 ~~~
 
-三维缓存共 295 张 PNG，含转场的首尾余量。命令中带 --eve 才选择新版合成。单独运行 eve-models.cjs 不带 render 参数只出少量样帧。MP4 和分镜图沿用仓库忽略规则，随本地交付保留。
+带 edits 参数的命令将八处转场各取五帧，写入 .runtime/film-transition/cuts.jpg。三维缓存共 295 张 PNG，含转场的首尾余量。命令中带 --eve 才选择新版合成。单独运行 eve-models.cjs 不带 render 参数只出少量样帧。MP4 和分镜图沿用仓库忽略规则，随本地交付保留。

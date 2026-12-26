@@ -181,7 +181,7 @@ try {
         await page.waitForTimeout(440)
         await shot(width+'-town-'+count)
         await page.getByLabel('放大广场').click()
-        await page.getByLabel('返回广场中心').click()
+        await page.getByLabel('鸟瞰广场').click()
         await page.getByRole('button',{name:/成员列表/}).click()
         await page.getByRole('button',{name:'定位',exact:true}).last().click()
         await page.locator('.v-tree-pop').waitFor()

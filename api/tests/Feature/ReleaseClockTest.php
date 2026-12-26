@@ -122,6 +122,13 @@ class ReleaseClockTest extends TestCase
 
     public function test_public_summary_counts_exclude_private_and_do_not_print_content(): void
     {
+        $readSummary = function (): array {
+            $output = new \Symfony\Component\Console\Output\BufferedOutput();
+            app(\Illuminate\Contracts\Console\Kernel::class)->call('everpine:check-public-previews', [], $output);
+
+            return json_decode(trim($output->fetch()), true, flags: JSON_THROW_ON_ERROR);
+        };
+        $before = $readSummary();
         $profile = ['style'=>0,'scene'=>0,'lights'=>0];
         $future = $this->postJson('/api/trees', $profile + $this->schedule())->assertOk()->json();
         $open = $this->postJson('/api/trees', $profile + ['opensAt'=>null] + $this->schedule())->assertOk()->json();
@@ -139,9 +146,11 @@ class ReleaseClockTest extends TestCase
                 'mime'=>'application/octet-stream', 'size_bytes'=>256, 'storage_path'=>$file.'.bin', 'created_at'=>now(),
             ]);
         }
-        $this->artisan('everpine:check-public-previews')
-            ->expectsOutput('{"sealed":1,"visible":1,"blank_prefix":1,"empty_with_media":1,"empty_without_media":1}')
-            ->assertSuccessful();
+        $after = $readSummary();
+        $this->assertSame(
+            ['sealed'=>1, 'visible'=>1, 'blank_prefix'=>1, 'empty_with_media'=>1, 'empty_without_media'=>1],
+            array_combine(array_keys($before), array_map(fn (string $key): int => $after[$key] - $before[$key], array_keys($before))),
+        );
     }
 
     public function test_ops_distinguishes_public_attachments_and_legacy_empty_text(): void

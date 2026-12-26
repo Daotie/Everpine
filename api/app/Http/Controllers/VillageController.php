@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AlertEngine;
+use App\Services\CollectiveService;
 use App\Services\ContentFilter;
+use App\Services\SiteSettingsService;
 use App\Services\VillageAccess;
 use App\Services\VillageLayout;
-use App\Services\CollectiveService;
-use App\Services\SiteSettingsService;
+use App\Services\VillageStreet;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +24,13 @@ class VillageController extends Controller
         private readonly CollectiveService $collective,
         private readonly SiteSettingsService $settings
     ) {}
+
+    public function street(Request $r, string $slug, VillageStreet $street): JsonResponse
+    {
+        [$village] = $this->access->resolve($r, $slug);
+
+        return response()->json($street->timetable($village))->header('Cache-Control', 'private, no-store');
+    }
 
     public function index(Request $request): array
     {
@@ -80,7 +90,7 @@ class VillageController extends Controller
         ]);
 
         foreach (['name', 'description'] as $f) {
-            if (!empty($data[$f]) && !$this->filter->check($data[$f])['ok']) {
+            if (! empty($data[$f]) && ! $this->filter->check($data[$f])['ok']) {
                 abort(422, '小镇名称或介绍包含受限内容，请修改后重试');
             }
         }
@@ -90,7 +100,7 @@ class VillageController extends Controller
         abort_unless($tree && hash_equals($tree->owner_hash, hash('sha256', (string) $r->bearerToken())), 403, '需要有效的树主密钥才能创建小镇');
 
         $id = (string) Str::uuid();
-        $slug = 'v2-' . bin2hex(random_bytes(8));
+        $slug = 'v2-'.bin2hex(random_bytes(8));
         $inviteCode = bin2hex(random_bytes(16));
         $now = now()->utc();
 
@@ -105,7 +115,7 @@ class VillageController extends Controller
                 'theme' => $data['theme'] ?? 'alpine',
                 'backdrop' => $data['backdrop'] ?? 0,
                 'visibility' => $data['visibility'] ?? 'unlisted',
-                'ceremony_at' => !empty($data['ceremonyAt']) ? Carbon::createFromTimestampUTC((int) $data['ceremonyAt']) : null,
+                'ceremony_at' => ! empty($data['ceremonyAt']) ? Carbon::createFromTimestampUTC((int) $data['ceremonyAt']) : null,
                 'year' => (int) $now->copy()->addHours(8)->year,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -142,32 +152,32 @@ class VillageController extends Controller
         $search = $args['q'] ?? '';
         $byFilter = $search !== '' || $r->boolean('favorites') || $r->boolean('mine');
         $base = DB::table('village_members')->where('village_id', $village->id);
-        $count = (clone $base)->where('status','approved')->count();
+        $count = (clone $base)->where('status', 'approved')->count();
         $pendingMembers = [];
-        if ($isAdmin && !$byFilter && $start === 0) {
+        if ($isAdmin && ! $byFilter && $start === 0) {
             $pendingMembers = (clone $base)->where('status', 'pending')
-                ->join('trees','village_members.tree_id','=','trees.id')
-                ->orderBy('joined_at')->limit(100)->get(['village_members.id','nickname','style','joined_at'])
+                ->join('trees', 'village_members.tree_id', '=', 'trees.id')
+                ->orderBy('joined_at')->limit(100)->get(['village_members.id', 'nickname', 'style', 'joined_at'])
                 ->map(fn ($m) => [
-                    'memberId'=>$m->id,'nickname'=>$m->nickname ?: '匿名朋友',
-                    'style'=>(int) $m->style,'joinedAt'=>Carbon::parse($m->joined_at,'UTC')->timestamp,
+                    'memberId' => $m->id, 'nickname' => $m->nickname ?: '匿名朋友',
+                    'style' => (int) $m->style, 'joinedAt' => Carbon::parse($m->joined_at, 'UTC')->timestamp,
                 ])->all();
         }
-        $members = $base->where('status','approved')
-            ->join('trees','village_members.tree_id','=','trees.id')
-            ->leftJoin('village_homes as home','home.member_id','=','village_members.id')
-            ->leftJoin('village_favorites as fav',fn ($join) => $join
-                ->on('fav.resident_id','=','village_members.id')->where('fav.actor_id',$caller['memberId']))
-            ->where('village_members.slot','>=',$start)
-            ->when(!$byFilter,fn ($q) => $q->where('village_members.slot','<',$start+$limit))
-            ->when($r->boolean('favorites'),fn ($q) => $q->whereNotNull('fav.actor_id'))
-            ->when($r->boolean('mine'),fn ($q) => $q->where('village_members.id',$caller['memberId']))
-            ->when($search !== '',fn ($q) => $q
-                ->whereIn('trees.visibility',$caller['memberId'] ? ['public','unlisted'] : ['public'])
-                ->whereRaw("trees.nickname LIKE ? ESCAPE '!'", ['%'.strtr($search,['!'=>'!!','%'=>'!%','_'=>'!_']).'%']))
+        $members = $base->where('status', 'approved')
+            ->join('trees', 'village_members.tree_id', '=', 'trees.id')
+            ->leftJoin('village_homes as home', 'home.member_id', '=', 'village_members.id')
+            ->leftJoin('village_favorites as fav', fn ($join) => $join
+                ->on('fav.resident_id', '=', 'village_members.id')->where('fav.actor_id', $caller['memberId']))
+            ->where('village_members.slot', '>=', $start)
+            ->when(! $byFilter, fn ($q) => $q->where('village_members.slot', '<', $start + $limit))
+            ->when($r->boolean('favorites'), fn ($q) => $q->whereNotNull('fav.actor_id'))
+            ->when($r->boolean('mine'), fn ($q) => $q->where('village_members.id', $caller['memberId']))
+            ->when($search !== '', fn ($q) => $q
+                ->whereIn('trees.visibility', $caller['memberId'] ? ['public', 'unlisted'] : ['public'])
+                ->whereRaw("trees.nickname LIKE ? ESCAPE '!'", ['%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%']))
             ->orderBy('village_members.slot')->limit($limit)
             ->get([
-                'village_members.id as member_id','home.exterior','fav.actor_id',
+                'village_members.id as member_id', 'home.exterior', 'fav.actor_id',
                 'village_members.role',
                 'village_members.status',
                 'village_members.slot',
@@ -303,8 +313,11 @@ class VillageController extends Controller
             // Rejecting a request deletes the corresponding home by foreign key.
             VillageLayout::settle($memberId, $data['homeStyle'] ?? null);
 
-            $creator=DB::table('village_members')->where('village_id',$village->id)->where('role','creator')->value('tree_id');
-            if ($creator) \App\Services\AlertEngine::emit($creator,'village',(string)Str::uuid());
+            $creator = DB::table('village_members')->where('village_id', $village->id)->where('role', 'creator')->value('tree_id');
+            if ($creator) {
+                AlertEngine::emit($creator, 'village', (string) Str::uuid());
+            }
+
             return ['status' => $status, 'slot' => $slot];
         }, 3);
     }
@@ -321,6 +334,7 @@ class VillageController extends Controller
             ->where('tree_id', $tree->id)
             ->where('role', '!=', 'creator')
             ->delete();
+
         return ['ok' => true];
     }
 
@@ -332,14 +346,15 @@ class VillageController extends Controller
         abort_unless(in_array($caller['role'], ['creator', 'admin'], true), 403, '需要小镇管理员权限');
 
         $data = $r->validate(['action' => 'required|in:approve,reject,remove,promote,demote']);
+
         return DB::transaction(function () use ($village, $memberId, $r, $data) {
             $locked = DB::table('villages')->where('id', $village->id)->lockForUpdate()->first();
             abort_unless($locked, 404);
             $caller = $this->access->caller($r, $locked);
-            abort_unless(in_array($caller['role'], ['creator','admin'], true), 403);
+            abort_unless(in_array($caller['role'], ['creator', 'admin'], true), 403);
             $member = DB::table('village_members')->where('village_id', $village->id)->where('id', $memberId)->lockForUpdate()->first();
             abort_unless($member, 404, '未找到该成员');
-            DB::afterCommit(fn()=>\App\Services\AlertEngine::emit($member->tree_id,'village',(string)Str::uuid()));
+            DB::afterCommit(fn () => AlertEngine::emit($member->tree_id, 'village', (string) Str::uuid()));
             abort_if($member->role === 'creator', 403, '不可修改小镇创建者');
 
             if ($member->role === 'admin' || in_array($data['action'], ['promote', 'demote'], true)) {

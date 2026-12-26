@@ -4,7 +4,7 @@ $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 header("X-Content-Type-Options: nosniff");
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
-if (str_starts_with($path, '/t/') || str_starts_with($path, '/mine/') || str_starts_with($path, '/api/') || str_starts_with($path, '/ops-console')) {
+if (str_starts_with($path, '/t/') || str_starts_with($path, '/mine/') || str_starts_with($path, '/newyear/') || str_starts_with($path, '/api/') || str_starts_with($path, '/ops-console')) {
     header('X-Robots-Tag: noindex, nofollow, noarchive');
 }
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
@@ -41,7 +41,14 @@ if (in_array($path, ['/everpine-3.0.0.apk', '/everpine-3.0.0.apk.sha256'], true)
 if (preg_match('~^/(?:assets/|town/)?[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.(js|css|png|svg|webp|woff2|mp3|glb)$~D', $path, $m) && is_file($file)) {
     $types = ['js'=>'text/javascript','css'=>'text/css','svg'=>'image/svg+xml','png'=>'image/png','webp'=>'image/webp','woff2'=>'font/woff2','mp3'=>'audio/mpeg','glb'=>'model/gltf-binary'];
     header('Content-Type: '.$types[$m[1]]);
-    header('Cache-Control: public, max-age=600');
+    $hashedAsset = str_starts_with($path, '/assets/') && preg_match('~-[A-Za-z0-9_-]{8,}[.]~', basename($path));
+    $etag = '"'.sha1((string) filemtime($file).'|'.(string) filesize($file)).'"';
+    header('ETag: '.$etag);
+    header('Cache-Control: public, max-age=' . ($hashedAsset ? '31536000, immutable' : '604800'));
+    if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
+        http_response_code(304);
+        return;
+    }
     readfile($file);
     return;
 }

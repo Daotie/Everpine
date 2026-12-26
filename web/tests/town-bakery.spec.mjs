@@ -54,7 +54,30 @@ test('Guest can run a bakery and resume after an interruption',async({page},info
  page.on('pageerror',err=>errors.push(err.message))
  const tap=async name=>page.getByRole('button',{name,exact:true}).tap()
  const shift=page.locator('.bake')
+ // A slow GPU or a screenshot must not consume the six-second pickup window.
+ // Keep touch input real, advance the shift's animation frames explicitly,
+ // and restore the live clock while loading the town after each reload.
+ await page.clock.install()
+ const stopClock=async()=>page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+5000)))
+ const pauseShift=async()=>{
+  await tap('暂停营业')
+  await expect(shift.locator('.brief')).toContainText('已暂停')
+ }
+ const waitInLine=async millis=>{
+  // Skip idle time in steps shorter than the background-tab pause threshold.
+  while(millis>0){
+   const step=Math.min(500,millis)
+   await page.clock.fastForward(step)
+   millis-=step
+  }
+ }
+ const bake=async()=>{
+  await expect(shift.locator('.oven')).toContainText('烤制')
+  await page.clock.runFor(4200)
+  await expect(shift.locator('.oven.ready')).toBeVisible()
+ }
  const shot=async label=>{
+  await page.clock.runFor(80)
   await page.screenshot({path:info.outputPath(label+'.png')})
   const sizes=await page.locator('.t-bakery').evaluate(el=>[el.clientWidth,el.scrollWidth,el.clientHeight,el.scrollHeight])
   console.log(label,sizes)
@@ -62,44 +85,51 @@ test('Guest can run a bakery and resume after an interruption',async({page},info
  }
  await enterShop(page)
  await expect(shift.locator('canvas')).toBeVisible()
+ await stopClock()
  await shot('menu')
  await tap('开始营业')
  const drag=await gestures(page)
  await drag('dough-0','oven-0')
  await item(page,'pot').tap()
  await shot('baking')
- await expect(shift.locator('.oven.ready')).toBeVisible()
+ await bake()
  await drag('oven-0','plate')
+ await expect(shift.locator('.tray')).toContainText(bread[0])
  await drag('jam-0','plate')
  await expect(shift.locator('.tray')).toContainText(spreads[0])
  await drag('plate','guest-1')
  await expect(shift).toContainText('出餐 1 / 3')
- await tap('暂停营业')
+ await pauseShift()
+ await page.clock.resume()
  await page.reload()
  await enter(page)
  await expect(shift).toContainText('出餐 1 / 3')
+ await stopClock()
  await tap('继续营业')
  for(let i=0;i<2;i++){
   const saved=await data(page)
   const order=saved.shift.orders[0]
   await drag('dough-'+order.recipe,'oven-0')
   if(order.drink&&!saved.shift.cups)await item(page,'pot').tap()
-  await expect(shift.locator('.oven.ready')).toBeVisible()
+  await bake()
   await drag('oven-0','plate')
+  await expect(shift.locator('.tray')).toContainText(bread[order.recipe])
   if(order.drink){
    await expect(shift.locator('.pot.ready')).toBeVisible()
    await drag('pot','cup')
    expect((await data(page)).shift.drink).toBe(true)
   }
   await drag('jam-'+order.topping,'plate')
+  await expect(shift.locator('.tray')).toContainText(spreads[order.topping])
   await shot('serve-'+i)
   await drag('plate','guest-'+order.id)
   await expect(shift).toContainText('出餐 '+(i+2)+' / 3')
  }
- await tap('暂停营业')
+ await pauseShift()
  await page.setViewportSize({width:320,height:568})
  await shot('paused')
  await tap('继续营业')
+ await waitInLine(20500)
  await shift.locator('.ticket').nth(2).waitFor()
  for(const [width,height] of [[320,568],[568,320],[844,390],[390,844]]){
   await page.setViewportSize({width,height})
@@ -107,17 +137,28 @@ test('Guest can run a bakery and resume after an interruption',async({page},info
   await shot('rush-'+width)
   await expect(shift.locator('.counter')).toBeInViewport({ratio:.99})
  }
- await expect(shift.locator('.receipt')).toBeVisible({timeout:85000})
+ await waitInLine(43000)
+ await expect(shift.locator('.receipt')).toBeVisible()
  await shot('result')
  const settled=await data(page)
  expect(settled.day).toBe(2)
  expect(settled.coins).toBeGreaterThanOrEqual(36)
- await shift.locator('.tools button').nth(1).tap()
+ const warmer=shift.locator('[data-station="1"]')
+ await warmer.tap()
+ await expect(shift.locator('.workshop')).toHaveAttribute('data-gear','010')
+ expect((await data(page)).coins).toBe(settled.coins)
+ await tap('取消预览')
+ await expect(shift.locator('.workshop')).toHaveAttribute('data-gear','000')
+ await warmer.tap()
+ await shift.locator('.wrench').tap()
+ expect((await data(page)).coins).toBe(settled.coins-36)
  expect((await data(page)).tools[1]).toBe(true)
+ await page.clock.resume()
  await page.reload()
  await enter(page)
  await expect(shift).toContainText('已安装')
  await expect(shift).toContainText('同行客人')
+ await stopClock()
  await tap('开始营业')
  await expect(shift.locator('.pair')).toHaveCount(2)
  await page.setViewportSize({width:320,height:568})
@@ -125,7 +166,7 @@ test('Guest can run a bakery and resume after an interruption',async({page},info
  const second=(await data(page)).shift.orders[1]
  await tapPair(page,'dough-'+second.recipe,'oven-0')
  await item(page,'pot').tap()
- await expect(shift.locator('.oven.ready')).toBeVisible()
+ await bake()
  await tapPair(page,'oven-0','plate')
  await expect(shift.locator('.pot.ready')).toBeVisible()
  await tapPair(page,'pot','cup')
@@ -133,7 +174,7 @@ test('Guest can run a bakery and resume after an interruption',async({page},info
  await tapPair(page,'plate','guest-'+second.id)
  await expect(shift.locator('.pair')).toContainText('+8币')
  await shot('pair-bonus')
- await tap('暂停营业')
+ await pauseShift()
  await tap('返回麦香面包店')
  await expect(page.locator('.t-shop')).toContainText('首日达标')
  expect(errors).toEqual([])

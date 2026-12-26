@@ -31,6 +31,8 @@ class SiteSettingsService
                 'collective' => true,
                 'ceremony' => true,
                 'capsules' => true,
+                // Seasonal activity stays closed unless an operator explicitly enables it.
+                'new_year_activity' => false,
                 'memory_export' => true,
                 'web_push' => true,
                 'email_notify' => false,
@@ -49,19 +51,38 @@ class SiteSettingsService
     public function featureEnabled(string $flag): bool
     {
         $flags = $this->get('feature_flags', []);
-        return is_array($flags) ? (bool) ($flags[$flag] ?? true) : true;
+        if (! is_array($flags)) {
+            return false;
+        }
+
+        $defaults = $this->defaults()['feature_flags'];
+        $default = $defaults[$flag] ?? false;
+        if (! array_key_exists($flag, $flags)) {
+            return $default;
+        }
+
+        $value = $flags[$flag];
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (in_array($value, [0, 1, '0', '1'], true)) {
+            return (bool) $value;
+        }
+
+        // Invalid persisted values must never enable an operational feature.
+        return false;
     }
 
     public function all(): array
     {
         return Cache::remember(self::CACHE_KEY, 15, function () {
             $settings = $this->defaults();
-            if (!Schema::hasTable('site_settings')) {
+            if (! Schema::hasTable('site_settings')) {
                 return $settings;
             }
             $rows = DB::table('site_settings')->pluck('value', 'key')->all();
             foreach ($rows as $key => $raw) {
-                if (!array_key_exists($key, $settings)) {
+                if (! array_key_exists($key, $settings)) {
                     continue;
                 }
                 $decoded = json_decode((string) $raw, true);
@@ -71,6 +92,7 @@ class SiteSettingsService
                         : $decoded;
                 }
             }
+
             return $settings;
         });
     }
@@ -78,6 +100,7 @@ class SiteSettingsService
     public function get(string $key, mixed $fallback = null): mixed
     {
         $all = $this->all();
+
         return $all[$key] ?? $fallback;
     }
 
@@ -86,7 +109,7 @@ class SiteSettingsService
         $allowed = array_keys($this->defaults());
         $now = now()->utc();
         foreach ($pairs as $key => $value) {
-            if (!in_array($key, $allowed, true)) {
+            if (! in_array($key, $allowed, true)) {
                 continue;
             }
             DB::table('site_settings')->updateOrInsert(
@@ -95,6 +118,7 @@ class SiteSettingsService
             );
         }
         Cache::forget(self::CACHE_KEY);
+
         return $this->all();
     }
 }

@@ -4,9 +4,11 @@ use App\Http\Controllers\CapsuleController;
 use App\Http\Controllers\CeremonyController;
 use App\Http\Controllers\CollectiveController;
 use App\Http\Controllers\MediaController;
-use App\Http\Controllers\PushReminderController;
+use App\Http\Controllers\NewYearFireworkController;
 use App\Http\Controllers\OpsAuthController;
 use App\Http\Controllers\OpsController;
+use App\Http\Controllers\PushPlusWebhookController;
+use App\Http\Controllers\PushReminderController;
 use App\Http\Controllers\StatusFeedbackController;
 use App\Http\Controllers\VillageController;
 use App\Http\Controllers\VillageHomeController;
@@ -14,7 +16,7 @@ use App\Http\Controllers\WinterController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
-Route::match(['get', 'post'], 'webhooks/pushplus/{event}', \App\Http\Controllers\PushPlusWebhookController::class)
+Route::match(['get', 'post'], 'webhooks/pushplus/{event}', PushPlusWebhookController::class)
     ->whereIn('event', ['message', 'group', 'friend'])
     ->middleware('throttle:120,1,pushplus-callback');
 
@@ -46,6 +48,22 @@ Route::get('collective', [CollectiveController::class, 'index'])->middleware('th
 Route::post('media/upload', [MediaController::class, 'upload'])->middleware('throttle:30,1,media');
 Route::get('media/{id}', [MediaController::class, 'download'])->middleware('throttle:180,1');
 
+// 2027 New Year Activity
+Route::prefix('new-year/2027')->middleware('throttle:120,1')->group(function () {
+    Route::get('space/{share}', [NewYearFireworkController::class, 'index'])->where('share', '[a-f0-9]{32}')
+        ->middleware('throttle:90,1,new-year-read');
+    Route::post('space/{share}/fireworks', [NewYearFireworkController::class, 'create'])->where('share', '[a-f0-9]{32}')
+        ->middleware('throttle:30,1,new-year-firework');
+    Route::post('space/{share}/fireworks/{id}/report', [NewYearFireworkController::class, 'report'])
+        ->where('share', '[a-f0-9]{32}')->whereUuid('id')->middleware('throttle:8,1,new-year-report');
+    Route::get('mine/{tree}/fireworks', [NewYearFireworkController::class, 'mine'])->whereUuid('tree')
+        ->middleware('throttle:60,1,new-year-owner');
+    Route::get('mine/{tree}/fireworks/{id}/report', [NewYearFireworkController::class, 'reportStatus'])
+        ->whereUuid('tree')->whereUuid('id')->middleware('throttle:60,1,new-year-report-status');
+    Route::delete('mine/{tree}/fireworks/{id}', [NewYearFireworkController::class, 'withdraw'])
+        ->whereUuid('tree')->whereUuid('id')->middleware('throttle:30,1,new-year-delete');
+});
+
 // New Year Wishes & Time Capsules
 Route::prefix('capsules')->middleware('throttle:90,1')->group(function () {
     Route::post('/', [CapsuleController::class, 'create'])->middleware('throttle:20,1,capsule');
@@ -62,6 +80,7 @@ Route::prefix('villages')->middleware('throttle:120,1')->group(function () {
     Route::get('/', [VillageController::class, 'index']);
     Route::post('/', [VillageController::class, 'create'])->middleware('throttle:10,1,village');
     Route::get('{slug}', [VillageController::class, 'showVillage']);
+    Route::get('{slug}/street', [VillageController::class, 'street']);
     Route::post('{slug}/join', [VillageController::class, 'join']);
     Route::post('{slug}/leave', [VillageController::class, 'leave']);
     Route::post('{slug}/members/{memberId}', [VillageController::class, 'moderateMember']);
@@ -104,7 +123,7 @@ Route::controller(WinterController::class)->middleware('throttle:180,1')->group(
         Route::post('wishes/{id}/reply', 'replyWish')->middleware('throttle:24,1,reply');
         Route::get('wishes/{id}', 'open');
         Route::post('wishes/{id}/seen', 'seenWish')->middleware('throttle:120,1,seen-wish');
-        Route::get('notifications/pulse','pulse');
+        Route::get('notifications/pulse', 'pulse');
         Route::get('notifications', 'notifications');
         Route::post('notifications/read', 'markNotificationsRead');
     });

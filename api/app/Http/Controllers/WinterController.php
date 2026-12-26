@@ -272,6 +272,10 @@ class WinterController extends Controller
         $id = (string) Str::uuid();
         $now = now()->utc();
         $year = (int) ($data['year'] ?? $now->copy()->addHours(8)->year);
+        // A 2027 space is an entry into the New Year activity. Keep the same
+        // server-side feature gate on creation and fireworks APIs so a closed
+        // activity cannot leave users with a space they cannot use.
+        abort_if(array_key_exists('year', $data) && $year === 2027 && !$this->settings->featureEnabled('new_year_activity'), 503, '元旦活动暂不可用');
         $treeFields = $r->only(array_diff(array_keys(self::FIELDS), ['collectiveOptIn']));
 
         $result = DB::transaction(function () use ($treeFields, $vis, $optIn, $id, $data, $opens, $now, $year) {

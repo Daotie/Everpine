@@ -3,15 +3,17 @@
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process')
 process.chdir(__dirname)
 const {createCanvas,Path2D,loadImage,GlobalFonts}=require('../.runtime/film/node_modules/@napi-rs/canvas')
-const publicDir='../web/public/',tmp='../.runtime/film/'
+const publicDir='../web/public/',assets='../.runtime/film/'
 const eve=process.argv.includes('--eve')
+const tmp=eve?'../.runtime/film-transition/':assets
+fs.mkdirSync(tmp,{recursive:true})
 const release=eve?'Everpine-Eve':'Everpine-Launch'
 const inkFace=eve?'Everpine Brush':'KaiTi'
 let frame3D
 async function renderAt(t){
  const f=Math.round(t*FPS)
  if(eve && (f<=97 || (f>=312&&f<=366) || (f>=819&&f<=960))){
-  frame3D=await loadImage(fs.readFileSync(tmp+'eve/'+f+'.png'))
+  frame3D=await loadImage(fs.readFileSync(assets+'eve/'+f+'.png'))
  }else frame3D=undefined
  return shot(t)
 }
@@ -295,11 +297,14 @@ function snowDome(t){
  ring(x,y,r-17,'#dcf7ff55',2.2,3.73,3.99)
  ring(x,y,r-9,'#def6ff88',3.3,5.63,6.09)
  dust(t,x,y,702,735,.31)
- const fn=v=>[89+v*747,326-91*sin(pi*v)+12*sin(tau*v)]
- trail(fn,smo(-.1,1.35,t),.28,.82,1-e(.94,1.55,t))
- type('Everpine',458,472,157,'Baskerville Old Face',milky,3,.04,.05,.79)
- type('冬枝',458,630,117,inkFace,gold,9,.36,.15,.65)
- type('种一棵树，收朋友的来信',458,777,42,'Microsoft YaHei',milky,2,.75,.031,.51)
+ const intro=1-e(2.42,3.04,t)
+ alpha(intro,()=>{
+  const fn=v=>[89+v*747,326-91*sin(pi*v)+12*sin(tau*v)]
+  trail(fn,smo(-.1,1.35,t),.28,.82,1-e(.94,1.55,t))
+  type('Everpine',458,472,157,'Baskerville Old Face',milky,3,.04,.05,.79)
+  type('冬枝',458,630,117,inkFace,gold,9,.36,.15,.65)
+  type('种一棵树，收朋友的来信',458,777,42,'Microsoft YaHei',milky,2,.75,.031,.51)
+ })
  shade(.48)
 }
 function coldOpen(t){
@@ -350,9 +355,9 @@ function plant(t){
 }
 function charms(t){
  post(t)
- const u=out(8.7,9.73,t),lock=smo(10,11.31,t)
+ const u=out(8.7,eve?9.88:9.73,t),lock=smo(10,11.31,t)
  const path=v=>[960+v*250,500+v*v*18]
- const k=lerp(2,18,smo(8.65,eve?10.82:11.4,t))
+ const k=lerp(2,18,smo(eve?8.23:8.65,eve?10.82:11.4,t))
  const reveal=eve?e(10.47,10.99,t):0
  for(let i=0;i<ornamentIDs.length;i++){
   const d=i-k;if(abs(d)>5)continue
@@ -363,7 +368,7 @@ function charms(t){
    sprite('orn'+ornamentIDs[i],0,0,164+128*f)
   }))
  }
- if(reveal>0)alpha(reveal,()=>{
+ if(reveal>0&&t<=joins[2].from)alpha(reveal,()=>{
   const size=320+243*reveal
   glow(960,533,388,.44)
   g.drawImage(frame3D,960-size/2,491-size/2,size,size)
@@ -405,11 +410,14 @@ function stationery(t,i,writing,read){
    }
   }else lineText(s.slice(0,n),-241,y,49,'KaiTi',p.bodyColor,false)
  }
- sprite('orn23',206,248,112)
+ if(!eve||read||t>=joins[2].to)sprite('orn23',206,248,112)
 }
 function writing(t){
  post(t)
- const i=palette[Math.floor(clip((t-11.82)/1.52)*3.99)]
+ const choice=eve?clip((t-12.14)/1.35)*3:clip((t-11.82)/1.52)*3.99
+ const index=Math.floor(choice)
+ const i=palette[index]
+ const next=eve?e(.16,.88,choice-index):0
  const u=smo(15.15,15.92,t)
  const v=smo(15.7,16.28,t)
  const x=1347-100*u
@@ -417,13 +425,18 @@ function writing(t){
  alpha(e(12.04,12.58,t)*(1-u),()=>palette.forEach((id,j)=>{
   let p=designs.STATIONERY_THEMES[id],cx=316+j*124
   dot(cx,749,38,p.paper);ring(cx,749,38,p.trim,2)
-  if(id===i)ring(cx,749,50,gold,2.6)
+  if(!eve&&id===i)ring(cx,749,50,gold,2.6)
+  if(eve&&j===3)ring(316+(index+next)*124,749,50,gold,2.6)
  }))
  const a=e(11.76,12.44,t)
  pose(x,544+83*u+(1-a)*280,1-.42*u,.036*sin(t)+.06,()=>{
-  alpha(1-u,()=>stationery(t,i,unit(13.13,15.09,t),false))
+  alpha(1-u,()=>{
+   const words=unit(eve?13.44:13.13,15.09,t)
+   stationery(t,i,words,false)
+   if(next>0)alpha(next,()=>stationery(t,palette[index+1],words,false))
+  })
  })
- alpha(u,()=>pose(x,581-45*v,.74+.25*u,-.061,()=>envelope(8.8,v,1,e(16.22,16.43,t),false)))
+ if(!eve||t<=joins[3].from)alpha(u,()=>pose(x,581-45*v,.74+.25*u,-.061,()=>envelope(8.8,v,1,e(16.22,16.43,t),false)))
  burst(x,561,t-16.26,336,.83)
 }
 function branch(t){
@@ -441,17 +454,19 @@ function branch(t){
    sprite('orn'+ids[i],0,47,94*a)
   }))
  })
- const a=smo(16.75,18.55,t)
+ const a=smo(eve?16.44:16.75,18.55,t)
  const arc=eve
-  ?v=>[32+(x-32)*v,176+350*v**4-41*sin(pi*v)]
+  ?parcel
   :v=>[32+(x-32)*v,719-193*v-361*sin(pi*v)]
- trail(arc,a,.22,1.1,1-e(18.45,18.86,t))
- const [xx,yy]=arc(a)
- pose(xx,yy-67,1,.18*sin(5.8*(t-18.5))*exp(-Math.max(t-18.5,0)),()=>{
-  alpha(a,()=>path2([[0,0],[0,61]],gold,2))
-  glow(0,72,223,.74)
-  sprite('orn23',0,72,204-76*a)
- })
+ if(!eve||(t>=joins[3].to&&t<=joins[4].from)){
+  trail(arc,a,.22,1.1,1-e(18.45,18.86,t))
+  const [xx,yy]=arc(a)
+  pose(xx,yy-67,1,.18*sin(5.8*(t-18.5))*exp(-Math.max(t-18.5,0)),()=>{
+   alpha(a,()=>path2([[0,0],[0,61]],gold,2))
+   glow(0,72,223,.74)
+   sprite('orn23',0,72,204-76*a)
+  })
+ }
  burst(x,526,t-18.55,359,.92)
  lead(486,454,'把祝福挂上树','私密信的正文在本机加密',16.65,20.85,'PRIVATE WISH')
  if(eve){
@@ -480,16 +495,18 @@ function waitForIt(t){
  ring(x,y,346,gold,2.7,-pi/2,-pi/2+(tau-.0001)*a)
  const sweep=-pi/2+tau*smo(20.65,23.39,t)
  star(x+346*cos(sweep),y+346*sin(sweep),43,.91)
- sprite('orn23',x,y-133,141)
- lineText(sec?'19:59:5'+(10-sec):'20:00:00',x,y+34,99,'Georgia',milky)
- lineText(sec?'等待拆信':'可以拆信了',x,y+157,42,'Microsoft YaHei',gold)
+ if(!eve||t>=joins[4].to)sprite('orn23',x,y-133,141)
+ alpha(eve?e(20.85,21.27,t):1,()=>{
+  lineText(sec?'19:59:5'+(10-sec):'20:00:00',x,y+34,99,'Georgia',milky)
+  lineText(sec?'等待拆信':'可以拆信了',x,y+157,42,'Microsoft YaHei',gold)
+ })
  burst(x,y,t-23.39,626,.91)
 }
 function openLetter(t){
  post(t)
  const a=smo(24.1,24.74,t),b=smo(24.54,25.29,t)
  const x=945+97*(1-b)
- alpha(1-b,()=>pose(x,595+407*b,.96-.11*b,.07,()=>envelope(8.8,1-a,1,1-e(24.1,24.46,t),false)))
+ if(!eve||t>=joins[5].to)alpha(1-b,()=>pose(x,595+407*b,.96-.11*b,.07,()=>envelope(8.8,1-a,1,1-e(24.1,24.46,t),false)))
  alpha(b,()=>pose(960,541+105*(1-b),.64+.47*b+.012*(t-25),-.038+.009*cos(t),()=>stationery(t,0,1,true)))
  dust(t,960,533,1410,886,.25)
 }
@@ -500,7 +517,7 @@ function snowTown(t){
   sky(t)
   glow(960,831,1008,.8,2,168)
   g.drawImage(frame3D,0,0)
-  const enter=e(27.46,27.98,t)*(1-e(29.52,30.12,t))
+  const enter=e(27.86,28.46,t)*(1-e(29.52,30.12,t))
   alpha(enter,()=>{
    fill(grad(0,0,746,0,['#041226ed',[.67,'#05142adc'],'#09173300']),0,0,750,H)
    lineText('冬日小镇',304,414+(1-enter)*25,90,inkFace)
@@ -520,8 +537,110 @@ function signoff(t){
 const work=createCanvas(W,H)
 const shots=[coldOpen,plant,charms,writing,branch,waitForIt,openLetter,snowTown,signoff]
 const cuts=[3,9,11.94,16.6,20.83,24.06,27.56,31.76]
+// Work in seconds so the score and the 3D camera continue through the edit.
+// The 3D plates include handles through frame 97, 366 and 960 respectively.
+const joins=[
+ {from:2.40,to:3.23,shape:'iris'},
+ {from:8.51,to:9.41,shape:'pan'},
+ {from:11.43,to:12.48,shape:'cup'},
+ {from:16.30,to:17.32,shape:'stamp'},
+ {from:20.33,to:21.33,shape:'clock'},
+ {from:23.72,to:24.48,shape:'open'},
+ {from:27.31,to:28.30,shape:'page'},
+ {from:30.98,to:32.0,shape:'snow'}
+]
+const snowfall=[.7,.58,.35,.21,.65,.36,.19,.91,.39]
+const cupFlight=v=>[960+578*v,491+313*v-158*sin(pi*v)]
+const parcel=v=>[1247+95*v+300*sin(pi*v),536-10*v-321*sin(pi*v)]
+function carry(shape,t,k){
+ if(shape==='cup'){
+  const [x,y]=cupFlight(k),width=lerp(563,179,k),flat=e(.42,.79,k)
+  glow(x,y,lerp(388,105,k),.44)
+  if(frame3D&&flat<1)alpha(1-flat,()=>g.drawImage(frame3D,x-width/2,y-width/2,width,width))
+  alpha(flat,()=>sprite('orn23',x,y,lerp(174,112,k)))
+  star(x+72,y-54,18*sin(pi*k))
+ }
+ if(shape==='stamp'){
+  const v=smo(16.44,18.55,t),[x,y]=parcel(v)
+  const seal=e(16.22,16.43,t),fold=e(16.49,17.19,t)
+  trail(parcel,v,.22,1.1)
+  alpha(1-e(.45,1,fold),()=>pose(x,y,.99-.79*fold,-.061+.47*sin(pi*fold),()=>envelope(8.8,1,1,seal,false)))
+  alpha(e(.4,1,fold),()=>pose(x,y-67,1,.18*sin(5.8*(t-18.5)),()=>{
+   glow(0,72,223,.74)
+   sprite('orn23',0,72,204-76*v)
+  }))
+ }
+ if(shape==='clock'){
+  const x=lerp(1342,1318,k),y=lerp(531,394,k)
+  glow(x,y,223,.74*(1-k))
+  sprite('orn23',x,y,128+13*k)
+ }
+ if(shape==='open'){
+  const rise=e(23.89,24.44,t)
+  pose(lerp(1318,1042,rise),lerp(527,595,rise)-85*sin(pi*rise),.96*rise,.07+.22*(1-rise),
+   ()=>envelope(8.8,1-smo(24.1,24.74,t),1,1-e(24.1,24.46,t),false))
+ }
+}
+// A soft traveling matte keeps neighbouring titles on separate sides of the cut.
+function blend(shape,u){
+ const k=ss(u)
+ g=work.getContext('2d')
+ if(shape==='iris'||shape==='pan'||shape==='page'){
+  wrap(()=>{
+   g.globalCompositeOperation='destination-in'
+   if(shape==='iris'){
+    const r=lerp(-490,1530,k)
+    const m=g.createRadialGradient(1353,547,0,1353,547,2100)
+    m.addColorStop(clip(r/2100),'#ffffff')
+    m.addColorStop(clip((r+500)/2100),'#ffffff00')
+    if(r<0)g.globalAlpha*=e(-490,0,r)
+    fill(m)
+   }else{
+    const x=lerp(W+690,-650,u)
+    const slant=shape==='page'?-120:180
+    fill(grad(x-375,540,x+375,540+slant,['#ffffff00','#ffffff']))
+   }
+  })
+ }
+ g=cov.getContext('2d')
+ if(shape==='iris'||shape==='pan'||shape==='page')g.drawImage(work,0,0)
+ else alpha(k,()=>g.drawImage(work,0,0))
+ if(shape==='pan'||shape==='page'){
+  const x=lerp(W+690,-650,u)
+  glow(x,545,815,.31*sin(pi*u),shape==='page'?1:2,1790)
+ }
+ if(shape==='snow'){
+  for(const [p,q,h] of emb.slice(0,32)){
+   const x=p*2380-440+510*k,y=q*1490-470+360*k
+   glow(x,y,110+h*301,.28*sin(pi*u),2)
+  }
+ }
+}
+function eveShot(t){
+ const i=joins.findIndex(j=>j.to>t)
+ const at=i<0?shots.length-1:i
+ const join=joins[at]
+ const u=join?unit(join.from,join.to,t):0
+ const k=ss(u)
+ shots[at](t)
+ if(u>0){
+  g=work.getContext('2d');g.imageSmoothingQuality='medium'
+  fill(ink);shots[at+1](t)
+  blend(join.shape,u)
+  carry(join.shape,t,k)
+ }
+ snow(t,lerp(snowfall[at],snowfall[at+1]??snowfall[at],k))
+}
+
 function shot(t){
  time=t;g=cov.getContext('2d');g.imageSmoothingQuality='medium';fill(ink)
+ if(eve)eveShot(t)
+ else legacyShot(t)
+ if(t<.51)alpha(1-e(-.15,.51,t),()=>fill('#030e20'))
+ if(t>35.48)alpha(.47*e(35.48,36,t),()=>fill('#030e20'))
+ return cov
+}
+function legacyShot(t){
  let i=0
  while(i<cuts.length && t>cuts[i]+.23)i++
  shots[i](t)
@@ -531,10 +650,7 @@ function shot(t){
   g=cov.getContext('2d')
   alpha(k,()=>g.drawImage(work,0,0));glow(lerp(-490,2380,k),555,880,.17*sin(pi*k),2,1268)
  }
- snow(t,[.7,.58,.35,.21,.65,.36,.19,.91,.39][i])
- if(t<.51)alpha(1-e(-.15,.51,t),()=>fill('#030e20'))
- if(t>35.48)alpha(.47*e(35.48,36,t),()=>fill('#030e20'))
- return cov
+ snow(t,snowfall[i])
 }
 
 async function prepare(){
@@ -556,6 +672,15 @@ async function prepare(){
 const save=(pic,name,q=94)=>fs.writeFileSync(name,pic.toBuffer('image/jpeg',q))
 async function main(){
  await prepare();await sprites()
+ if(eve&&process.argv[2]==='edits'){
+  const sheet=createCanvas(1440,1296),c=sheet.getContext('2d')
+  c.imageSmoothingQuality='high'
+  for(const [row,{from,to}] of joins.entries()){
+   for(let col=0;col<5;col++)c.drawImage(await renderAt(lerp(from,to,col/4)),col*288,row*162,288,162)
+  }
+  save(sheet,tmp+'cuts.jpg')
+  return
+ }
  if(process.argv[2]==='render'){
   const exe=process.env.FFMPEG||'ffmpeg'
   const out=tmp+(eve?'eve.mp4':'launch.mp4')
@@ -578,7 +703,7 @@ async function main(){
   for(const [i,v] of keys.entries()){
    const pic=await renderAt(v)
    c.drawImage(pic,i%4*480,270*Math.floor(i/4),480,270)
-   if(eve)save(pic,tmp+'eve/proof-'+i+'.jpg')
+   if(eve)save(pic,tmp+'proof-'+i+'.jpg')
   }
   save(sheet,release+'.jpg')
   console.log('Proofs generated.',process.memoryUsage().rss/1e6)

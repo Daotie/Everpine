@@ -5,6 +5,8 @@ import {request,type Keys} from '../api'
 import {readPreviousHouse} from './heirloom'
 import {ambience,listening} from '../audioEngine'
 import {localOff,reduced} from '../scene'
+import type {NpcEncounter} from './npc'
+import {judgePianoNote,pianoSong} from './npcSong'
 import type {Resident,Home} from './home'
 import type {world} from './world'
 import type {Snapshot} from './plan'
@@ -19,7 +21,8 @@ import {places} from './places'
 import {recordArrival,entries} from './journal'
 import {masteryKey,readStamps,saveStamp,type Achievement} from './mastery'
 import {games,book,album,stampKey,coop,type Game} from './life'
-import type {CampState} from './presence'
+import type {CampState,CrewAction,CrewState,CrewRole} from './presence'
+const BakeryCrew=defineAsyncComponent(()=>import('./BakeryCrew.vue'))
 const BakeryShift=defineAsyncComponent(()=>import('./BakeryShift.vue'))
 const bakery=ref<{escape:()=>boolean}>()
 const LifeGame=defineAsyncComponent(()=>import('./LifeGame.vue'))
@@ -51,7 +54,7 @@ async function loadOldHouse(tree:string){
  return result
 }
 const hint=ref(''),selected=ref<Resident>(),inside=ref<Home>(),pending=ref(false),loading=ref(true)
-const board=ref<'find'|'more'|'hall'|'actor'|'life'|'journal'|'musicBox'|'bakery'|''>(''),term=ref(''),favoriteOnly=ref(false),found=ref<Resident[]>(props.detail.trees)
+const board=ref<'find'|'more'|'hall'|'actor'|'life'|'journal'|'musicBox'|'bakery'|'crew'|'street'|'encounter'|'visitor'|''>(''),term=ref(''),favoriteOnly=ref(false),found=ref<Resident[]>(props.detail.trees)
 const outfitKey='ep.outfit.'+v.slug+'.'+(me??'guest')
 const costume=ref(savedOutfit(outfitKey)),activity=ref<Activity>('idle')
 const placesIcon={fire:Flame,music:Music,bakery:Croissant,lake:Snowflake,forest:Trees,ridge:MountainSnow,hall:Landmark}
@@ -117,6 +120,40 @@ function campUpdate(state:CampState){
   renderer?.light()
  }
 }
+const shift=shallowRef<CrewState>()
+const waiting=ref(false)
+const requested=ref<CrewRole>()
+function joinCrew(role:CrewRole){
+ if(!connected.value||!presence||visibility.value!=='village'||waiting.value)return
+ if(!presence.crew(role)){notice('连接还没准备好，请稍后重试');return}
+ requested.value=role
+ waiting.value=true
+ board.value='crew'
+}
+function command(op:CrewAction,i?:number){
+ if(waiting.value||!shift.value||!connected.value)return
+ if(presence?.crew(op,shift.value.number,i))waiting.value=true
+ else notice('同步中，请稍后重试')
+}
+function crewUpdate(s:CrewState|null,error?:string){
+ if(board.value!=='crew'||disposed)return
+ waiting.value=false
+ if(!s){
+  const messages:Record<string,string>={taken:'这个岗位已经有人了，可以选另一个岗位',distance:'请先走到麦香面包店再入岗',private:'请先开启小镇成员同屏',offline:'连接中断，已离岗。回到面包店可以重新加入'}
+  notice(messages[error||'']||'岗位已释放，请重新选择')
+  backToLife()
+  return
+ }
+ shift.value=s
+ if(s.earned)collect(coop.bakery[2])
+}
+watch(board,(next,last)=>{
+ if(last==='crew'&&next!=='crew'){
+  if(!disposed)presence?.crew('leave')
+  shift.value=undefined
+  waiting.value=false
+ }
+},{flush:'sync'})
 function joinGroup(kind:Station){
  if(!presence||!connected.value||visibility.value!=='village')return
  board.value='';renderer?.cancelWalk();group.value=kind;awaiting.value=true;presence.camp('join',kind)
@@ -258,6 +295,235 @@ onBeforeUnmount(()=>{
  window.removeEventListener('resize',interruptWheel)
  document.removeEventListener('visibilitychange',interruptWheel)
 })
+const encounters=shallowRef<NpcEncounter[]>([])
+const encounter=shallowRef<NpcEncounter>()
+type PianoPhase='approaching'|'ready'|'playing'|'input'|'done'
+const pianoPhase=ref<PianoPhase>()
+const pianoNotes=ref<number[]>([]),pianoProgress=ref(0),pianoLight=ref(-1),pianoStatus=ref('')
+const pianoKeys=['哆','来','咪','发','嗦','拉','西','高音哆']
+let pianoRun=0,pianoTimer=0,pianoWaitResolve:(()=>void)|undefined,pianoPlayback:AbortController|undefined
+function stopPianoLine(){
+ pianoRun++
+ pianoPlayback?.abort();pianoPlayback=undefined
+ if(pianoTimer){clearTimeout(pianoTimer);pianoTimer=0;pianoWaitResolve?.();pianoWaitResolve=undefined}
+ pianoLight.value=-1
+}
+function resetPiano(){
+ stopPianoLine();pianoPhase.value=undefined;pianoNotes.value=[];pianoProgress.value=0;pianoStatus.value=''
+}
+function waitPiano(ms:number){
+ return new Promise<void>(resolve=>{
+  pianoWaitResolve=resolve
+  pianoTimer=window.setTimeout(()=>{pianoTimer=0;pianoWaitResolve=undefined;resolve()},ms)
+ })
+}
+async function playPianoLine(notes:readonly number[],reply=false){
+ stopPianoLine()
+ const run=pianoRun,controller=new AbortController()
+ const partner=encounter.value?.name??'这位居民'
+ pianoPlayback=controller;pianoPhase.value='playing'
+ pianoStatus.value=reply?`${partner}接住了这段旋律，听听回奏。`:`听${partner}弹完三声，琴键会依次亮起。`
+ if(reply)await waitPiano(100)
+ for(const note of notes){
+  if(run!==pianoRun||controller.signal.aborted)return
+  pianoLight.value=note
+  await playNote(note,controller.signal)
+  await waitPiano(520)
+ }
+ if(run!==pianoRun||controller.signal.aborted)return
+ pianoLight.value=-1;pianoPlayback=undefined
+ pianoPhase.value=reply?'done':'input'
+ pianoStatus.value=reply?'合奏完成！可以回到小镇继续逛。':'轮到你了。按 1–8 或点琴键，按顺序回奏三声。'
+}
+function replayPiano(){
+ if(!['ready','input'].includes(pianoPhase.value??''))return
+ pianoProgress.value=0
+ void playPianoLine(pianoNotes.value)
+}
+function playPianoKey(note:number){
+ if(pianoPhase.value!=='input'||note<0||note>7)return
+ void playNote(note)
+ const result=judgePianoNote(pianoNotes.value,pianoProgress.value,note)
+ if(result==='retry'){
+  pianoProgress.value=0;pianoStatus.value='这一声没合上。可以重听，再从第一声试一次。';return
+ }
+ pianoProgress.value++
+ if(result==='complete'){
+  void playPianoLine(pianoNotes.value.map(n=>(n+4)%8),true)
+  return
+ }
+ pianoStatus.value=`接上了 ${pianoProgress.value} / ${pianoNotes.value.length} 声，继续回奏。`
+}
+function pianoKeydown(event:KeyboardEvent){
+ if(pianoPhase.value!=='input'||event.altKey||event.ctrlKey||event.metaKey||event.repeat)return
+ const match=/^[1-8]$/.exec(event.key)
+ if(!match)return
+ event.preventDefault();event.stopPropagation();playPianoKey(Number(match[0])-1)
+}
+watch(board,(next,last)=>{
+ if(last==='encounter'&&next!=='encounter'&&pianoPhase.value!=='approaching')resetPiano()
+})
+watch(encounters,rows=>{
+ const who=encounter.value
+ if(board.value!=='encounter'||!who||who.action!=='piano'||!pianoPhase.value||pianoPhase.value==='approaching')return
+ const row=rows.find(n=>n.id===who.id),pose=renderer?.sample()
+ if(!row||row.action!=='piano'||row.event!==who.event||!pose||Math.hypot(row.x-pose.x,row.z-pose.z)>5.5){
+  resetPiano();board.value='';notice('小镇的旋律已经散了。下次遇见时，可以再和这位居民合奏。')
+ }
+})
+const walkingWith=shallowRef<PresencePeer>()
+const nameTags=new Map<string,HTMLElement>()
+function nameTag(id:string,element:unknown){
+ if(element instanceof HTMLElement)nameTags.set(id,element)
+ else nameTags.delete(id)
+}
+const visitorId=ref('')
+const visitor=computed(()=>online.value.find(peer=>peer.id===visitorId.value))
+const connectionText=computed(()=>!connected.value?'正在连接同屏…':online.value.length
+ ?'附近有 '+online.value.length+' 位居民开启了同屏'
+ :'附近还没看到其他居民。可以约在钟楼广场会合，双方都要选择彼此可见的范围。')
+const streetOffline=ref(false)
+let lastTarget:{x:number,z:number}|undefined
+let streetTimer=0,refreshing=false
+function stopWalk(){
+ if(!walkingWith.value)return
+ walkingWith.value=undefined
+ lastTarget=undefined
+ renderer?.cancelWalk()
+}
+function updateCompanion(rows:PresencePeer[]){
+ const companion=walkingWith.value
+ if(!companion)return
+ const target=rows.find(p=>p.id===companion.id)
+ const me=renderer?.sample()
+ if(!target||!me){
+  stopWalk()
+  if(!document.hidden)notice('伙伴已离开附近或暂停同屏，已停止同行')
+  return
+ }
+ walkingWith.value=target
+ if(lastTarget&&Math.hypot(me.x-target.x,me.z-target.z)<2.6)return
+ if(lastTarget&&Math.hypot(lastTarget.x-target.x,lastTarget.z-target.z)<1)return
+ lastTarget=target
+ if(!renderer?.meet(target)){
+  stopWalk()
+  notice('暂时找不到能走到伙伴身边的路')
+ }
+}
+function accompany(peer:PresencePeer){
+ if(!connected.value||!online.value.some(p=>p.id===peer.id))return
+ if(group.value)endGroup()
+ selected.value=undefined
+ board.value=''
+ walkingWith.value=peer
+ updateCompanion(online.value)
+ canvas.value?.focus({preventScroll:true})
+}
+function rendezvous(){
+ if(!renderer||inside.value||transition.value||pending.value)return
+ if(group.value)endGroup()
+ stopWalk()
+ board.value=''
+ selected.value=undefined
+ const request=++moveId
+ renderer.travel('hall',()=>{
+  if(disposed||request!==moveId||inside.value||board.value)return
+  recordArrival(v.slug,me,'hall')
+  notice('已到钟楼广场')
+ })
+ canvas.value?.focus({preventScroll:true})
+}
+function streetInput(e:KeyboardEvent){
+ if(!walkingWith.value||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
+ if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','escape','m'].includes(e.key.toLowerCase()))stopWalk()
+}
+watch([board,inside,wheelOpen,()=>props.busy],([b,room,wheel,busy])=>{
+ if(b||room||wheel||busy)stopWalk()
+},{flush:'sync'})
+function meetNpc(npc:NpcEncounter){
+ if(pending.value||inside.value||transition.value||props.busy)return
+ if(group.value)endGroup()
+ stopWalk()
+ renderer?.cancelWalk()
+ selected.value=undefined
+ encounter.value=npc
+ board.value='encounter'
+}
+const activityPrompt=computed(()=>({
+ snow:'雪人还差最后一步，要一起堆完吗？',dance:'舞会正热闹，要加入一起跳舞吗？',
+ piano:'先走近听完三声旋律，再按顺序回奏。',wave:'对方正在向你挥手，要回应一下吗？',
+ sit:'长椅空着，坐下歇一会儿。',skate:'冰面正适合滑行，去试试吧。',warm:'篝火旁正暖和，过去歇一歇吧。',idle:'要向路过的居民打声招呼吗？',
+}[encounter.value?.action??'idle']))
+const activityAction=computed(()=>({
+ snow:'一起堆雪人',dance:'加入舞会',piano:'走近听旋律',wave:'挥手回应',
+ sit:'坐一会儿',skate:'开始滑冰',warm:'去烤火',idle:'挥手问候',
+}[encounter.value?.action??'idle']))
+function startPiano(who:NpcEncounter,now:NpcEncounter){
+ if(!renderer)return
+ const request=++moveId
+ pianoPhase.value='approaching';pianoStatus.value=''
+ board.value=''
+ const started=renderer.meet(now,()=>{
+  if(disposed||request!==moveId||board.value||inside.value)return
+  const latest=encounters.value.find(n=>n.id===who.id),pose=renderer?.sample()
+  if(!latest||latest.action!=='piano'||latest.event!==who.event||!pose||Math.hypot(latest.x-pose.x,latest.z-pose.z)>5.5){
+   resetPiano();notice(`${who.name}已经走远或换了活动，下次再一起听旋律吧`);return
+  }
+  encounter.value=latest;pianoNotes.value=pianoSong(latest.id);pianoProgress.value=0
+  pianoPhase.value='ready';pianoStatus.value='准备好后点「听旋律」。'
+  board.value='encounter'
+ })
+ if(!started){resetPiano();notice('这里有点挤，等一会儿再靠近吧')}
+}
+function respond(){
+ const who=encounter.value
+ if(!who||!renderer)return
+ const now=encounters.value.find(n=>n.id===who.id)
+ if(!now){notice('已经走远了，下次再打招呼吧');return}
+ if(now.event!==who.event){encounter.value=now;notice('刚换了活动，看看现在能一起做什么');return}
+ if(who.action==='piano'){startPiano(who,now);return}
+ const a=who.action==='snow'?'snow':who.action==='dance'?'dance':'wave'
+ board.value=''
+ const request=++moveId
+ if(!renderer.meet(now,()=>{
+  if(disposed||request!==moveId||board.value||inside.value)return
+  const latest=encounters.value.find(n=>n.id===now.id)
+  const pose=renderer?.sample()
+  if(!latest||!pose||Math.hypot(latest.x-pose.x,latest.z-pose.z)>5||now.event!==latest.event){
+   notice('活动地点变了，可以在「沿街见闻」里看看');return
+  }
+  perform(a)
+ }))notice('这里有点挤，等一会儿再来吧')
+}
+async function refreshStreet(){
+ if(refreshing||disposed||document.hidden||!renderer)return
+ refreshing=true
+ clearTimeout(streetTimer)
+ try{
+  const data=await call('/street','GET',undefined,AbortSignal.timeout(12000))
+  if(disposed)return
+  if(!Number.isFinite(data?.now)||!Array.isArray(data.visits))throw Error()
+  renderer.street(data)
+  streetOffline.value=false
+ }catch{streetOffline.value=true}
+ finally{
+  refreshing=false
+  if(!disposed&&!document.hidden)streetTimer=window.setTimeout(refreshStreet,streetOffline.value?30000:90000)
+ }
+}
+function streetVisibility(){
+ if(document.hidden){stopWalk();clearTimeout(streetTimer)}
+ else void refreshStreet()
+}
+onMounted(()=>{
+ window.addEventListener('keydown',streetInput,true)
+ document.addEventListener('visibilitychange',streetVisibility)
+})
+onBeforeUnmount(()=>{
+ clearTimeout(streetTimer)
+ window.removeEventListener('keydown',streetInput,true)
+ document.removeEventListener('visibilitychange',streetVisibility)
+})
 const visibility=ref<PresenceVisibility>('hidden'),online=shallowRef<PresencePeer[]>([])
 const audience={hidden:'隐身',friends:'仅好友',village:'小镇成员'}
 const connected=ref(false)
@@ -284,7 +550,7 @@ async function play(index:number){
  if(await playNote(index)===false)notice('暂时无法播放琴声，请检查浏览器的声音权限')
 }
 const night=ref<'auto'|'day'|'night'>('auto')
-const nested=computed(()=>board.value==='journal'||board.value==='musicBox'||board.value==='bakery')
+const nested=computed(()=>board.value==='journal'||board.value==='musicBox'||board.value==='bakery'||board.value==='crew')
 const onGame=computed(()=>board.value==='life'&&!!game.value)
 function returnToVenue(){
  const last=game.value
@@ -304,7 +570,7 @@ function closeBoard(){
 function backToLife(){
  const from=board.value
  board.value='life'
- void nextTick(()=>sheet.value?.querySelector<HTMLButtonElement>('[data-opens="'+from+'"]')?.focus())
+ void nextTick(()=>sheet.value?.querySelector<HTMLButtonElement>(from==='crew'?'[data-duty="'+requested.value+'"]':'[data-opens="'+from+'"]')?.focus())
 }
 function dismiss(){
  if(board.value==='bakery'&&bakery.value?.escape())return
@@ -365,6 +631,7 @@ function steer(e:PointerEvent){
  const pad=stick.value
  if(!pad||awaiting.value||inside.value||transition.value||pending.value||board.value||wheelOpen.value||props.busy||!renderer)return
  if(e.type==='pointerdown'&&finger===undefined){
+  stopWalk()
   if(e.button!==0)return
   const rect=pad.getBoundingClientRect()
   const touch=e.pointerType!=='mouse'
@@ -399,7 +666,7 @@ onBeforeUnmount(()=>{
 })
 function nearby(slot:number){
  near.value=slot
- if(overview.value||walking.value>=0||slot<0||inside.value||board.value)return
+ if(walkingWith.value||overview.value||walking.value>=0||slot<0||inside.value||board.value)return
  const t=active.get(slot)
  if(t&&selected.value?.slot!==slot){moveId++;selected.value=t}
 }
@@ -414,11 +681,11 @@ const canInvite=computed(()=>!!v.inviteCode||['public','approval'].includes(v.vi
 function notice(msg:string){
  hint.value=msg;clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>hint.value='',3500)
 }
-async function call(path:string,method='GET',body?:unknown){
+async function call(path:string,method='GET',body?:unknown,signal?:AbortSignal){
  const headers:Record<string,string>={Accept:'application/json','Content-Type':'application/json'}
  if(props.identity)headers.Authorization='Bearer '+props.identity.token
  if(props.invite)headers['X-Village-Invite']=props.invite
- const res=await fetch('/api/villages/'+v.slug+path,{method,headers,credentials:'omit',cache:'no-store',redirect:'error',body:body==null?undefined:JSON.stringify(body)})
+ const res=await fetch('/api/villages/'+v.slug+path,{method,headers,signal,credentials:'omit',cache:'no-store',redirect:'error',body:body==null?undefined:JSON.stringify(body)})
  const data=await res.json()
  if(!res.ok)throw Object.assign(Error(data.message||'暂时无法访问，请稍后再试'),{status:res.status})
  return data
@@ -465,22 +732,26 @@ watch([term,favoriteOnly,board],()=>{
  if(board.value==='find')searchTimer=window.setTimeout(()=>search(),180)
 })
 function focus(t:Resident){
+ stopWalk()
  if(group.value)endGroup()
  if(transition.value||pending.value)return
  moveId++;board.value='';renderer?.approach(t.slot);selected.value=t
  void nextTick(()=>canvas.value?.focus({preventScroll:true}))
 }
 function viewChanged(active:boolean){
+ if(active)stopWalk()
  release()
  overview.value=active
  selected.value=undefined
 }
 function toggleView(){
+ stopWalk()
  if(transition.value||pending.value||inside.value||board.value)return
  renderer?.changeView()
  canvas.value?.focus({preventScroll:true})
 }
 function reset(){
+ stopWalk()
  if(transition.value||pending.value)return
  moveId++;selected.value=undefined;renderer?.reset()
 }
@@ -542,11 +813,20 @@ function cycle(){
  notice(({auto:'跟随北京时间',night:'冬夜',day:'白昼'})[night.value])
 }
 function light(){emit('light');board.value='';renderer?.light()}
-function pick({kind,slot,item,target}:{kind:string;slot?:number;item?:string;target?:HitTarget}){
+function pick({kind,slot,item,target,peerId}:{kind:string;slot?:number;item?:string;target?:HitTarget;peerId?:string}){
  if(transition.value||pending.value)return
+ stopWalk()
  if(inside.value){panel.value?.pick(item||'');return}
  if(board.value){board.value='';return}
  if(group.value)endGroup()
+ if(peerId){
+  if(!connected.value||!online.value.some(p=>p.id===peerId)){notice('这位居民已离开附近');return}
+  renderer?.cancelWalk()
+  selected.value=undefined
+  visitorId.value=peerId
+  board.value='visitor'
+  return
+ }
  if(target){explore(target);return}
  if(kind==='civic'){reset();board.value='hall';return}
  const t=slot!=null?active.get(slot):null
@@ -573,12 +853,13 @@ async function setup(){
   // The worker closes itself once the optional terrain cache has committed.
   if(disposed)return
   renderer=world(canvas.value!,map.value!,restorePlan(plan,true),{pick,getResidents:residents,fail,notice,move:it=>panel.value?.move(it),
+   nameTags,onStreet:list=>encounters.value=list,onNpc:meetNpc,
    interact,onDepart:leaveGroup,near:nearby,walking:slot=>walking.value=slot,overview:viewChanged,look:costume.value,onAction:a=>activity.value=a,
-   resting:()=>onGame.value||board.value==='bakery',
+   resting:()=>onGame.value||board.value==='bakery'||board.value==='crew',
    controls:()=>!awaiting.value&&!board.value&&!wheelOpen.value&&!transition.value&&!inside.value&&!pending.value&&!props.busy&&!document.querySelector('.v-modal,dialog[open],.members-panel')},plan.spots)
   if(me!==null&&props.identity)presence=createPresence({
-   sites:renderer.siteCodes,slug:v.slug,owner:props.identity,camp:campUpdate,sample:()=>inside.value?null:renderer?.sample()??null,
-   update:(rows,live)=>{connected.value=live;online.value=rows;renderer?.showPeers(rows)},
+   sites:renderer.siteCodes,slug:v.slug,owner:props.identity,camp:campUpdate,crew:crewUpdate,sample:()=>inside.value?null:renderer?.sample()??null,
+   update:(rows,live)=>{connected.value=live;online.value=rows;renderer?.showPeers(rows);updateCompanion(rows)},
    status:message=>{
     connected.value=false
     if(group.value)endGroup()
@@ -587,6 +868,7 @@ async function setup(){
    }
   })
   loading.value=false
+  void refreshStreet()
   const to=new URLSearchParams(location.hash.slice(1)).get('plot')
   if(to&&/^\d{1,6}$/.test(to)&&+to<count)void locate(+to)
  }catch(e){if(import.meta.env.DEV)console.warn(e);fail()}
@@ -600,12 +882,19 @@ async function sharePlot(){
  try{await navigator.clipboard.writeText(url.href);notice(['private','unlisted'].includes(v.visibility)?'已复制小屋地址，仅供小镇成员使用':'已复制小屋地址')}catch{notice('暂时无法复制，请允许浏览器使用剪贴板')}
 }
 onMounted(setup)
-onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();renderer?.dispose();clearTimeout(toastTimer);clearTimeout(visualTimer);clearTimeout(searchTimer)})
+onBeforeUnmount(()=>{disposed=true;resetPiano();worker?.terminate();presence?.dispose();renderer?.dispose();clearTimeout(toastTimer);clearTimeout(visualTimer);clearTimeout(searchTimer)})
 </script>
 <template>
  <main class="t-game" :class="{entering:transition,indoors:inside,overview,wardrobe:board==='actor',steering}" aria-label="冬日小镇">
   <div class="t-game-play" :inert="!!board||wheelOpen">
   <canvas ref="canvas" class="t-world v-canvas" tabindex="0" :aria-label="inside?'小屋内部':overview?'鸟瞰地图，拖动或按方向键移动视角，按 M 回到人物。':'人物视角，WASD 或摇杆行走，点房屋走到门口，按 E 或点进屋。按 M 查看鸟瞰地图。'" />
+  <div class="t-names" v-show="!inside&&!board&&!overview&&!group&&!pending&&!wheelOpen">
+   <button v-for="peer in online" :key="peer.id" :ref="el=>nameTag(peer.id,el)"
+    class="t-name-tag" :aria-label="'附近居民 '+peer.name+' · '+(peer.slot+1)+' 号'"
+    @click="pick({kind:'peer',peerId:peer.id})">
+    <Users/><span>{{peer.name==='小镇居民'?(peer.slot+1)+' 号居民':peer.name}}</span>
+   </button>
+  </div>
   <div class="t-threshold" aria-hidden="true"></div>
   <div v-if="loading" class="t-wait"><TreePine/> 正在铺好雪地小径…</div>
   <div v-if="!inside" class="t-top">
@@ -624,7 +913,11 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
   <button v-if="!inside&&!loading&&!board" ref="stick" class="t-stick" @contextmenu.prevent :aria-label="overview?'拖动摇杆移动地图':'拖动摇杆行走'" :title="overview?'拖动地图，也可以用方向键':'拖动行走，也可以用 WASD'"
     @pointerdown.prevent="steer" @pointermove="steer" @lostpointercapture="release" @pointerup="release" @pointercancel="release"
     @click="canvas?.focus({preventScroll:true})"><span aria-hidden="true"></span><small>{{overview?'平移':'行走'}}</small></button>
-  <div class="t-walk-tip" v-if="!loading&&!inside&&!selected&&!board&&!group&&activity==='idle'">{{overview?'拖动或按方向键平移 · M 回到人物':'WASD 行走 · 点小屋自动寻路'}}</div>
+  <div class="t-walk-tip" v-if="!loading&&!inside&&!selected&&!board&&!group&&!walkingWith&&activity==='idle'">{{overview?'拖动或按方向键平移 · M 回到人物':'WASD 行走 · 点小屋自动寻路'}}</div>
+  <section class="t-coop t-companion-walk" v-if="walkingWith&&!inside&&!board" aria-label="结伴散步">
+   <div><strong>与{{walkingWith.name||'小镇居民'}}同行</strong><small>自己移动也会停止同行</small></div>
+   <button @click="stopWalk">停止同行</button>
+  </section>
   <section class="t-coop" v-if="group&&!inside&&!board" aria-label="联机活动">
    <div aria-live="polite">
     <strong>{{coop[group][0]}}</strong>
@@ -650,7 +943,7 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
   <div v-if="!inside" class="t-controls">
     <button aria-label="放大" @click="renderer?.zoom(.8)"><Plus/></button><button aria-label="缩小" @click="renderer?.zoom(1.25)"><Minus/></button>
     <button aria-label="向左旋转" @click="renderer?.rotate(-Math.PI/4)"><RotateCcw/></button><button aria-label="向右旋转" @click="renderer?.rotate(Math.PI/4)"><RotateCw/></button>
-    <button aria-label="返回广场中心" @click="reset"><Compass/></button>
+    <button aria-label="鸟瞰广场" title="鸟瞰广场，人物留在原地" @click="reset"><Compass/></button>
   </div>
   <nav v-if="!inside" class="t-dock" aria-label="探索小镇">
    <button @click="board='actor'" aria-label="人物与同屏" :disabled="loading||pending" :class="{'t-sharing':visibility!=='hidden'}"><Shirt/>{{visibility==='hidden'?'人物':'同屏'}}</button>
@@ -682,15 +975,69 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
   </button>
   <EmoteWheel v-if="wheelOpen" ref="wheel" :face="costume.face" @choose="chooseFace" @close="closeWheel"/>
   <div v-if="board&&!inside" class="t-scrim" @click.self="onGame?null:closeBoard()" @keydown.esc.stop.prevent="dismiss" @keydown.tab="tabInBoard">
-   <aside ref="sheet" class="t-sheet" :class="{'t-bakery':board==='bakery','t-activity':onGame}" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="town-dialog-title">
+  <aside ref="sheet" class="t-sheet" :class="{'t-bakery':board==='bakery'||board==='crew','t-activity':onGame}" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="town-dialog-title" @keydown.capture="pianoKeydown">
     <header>
+     <button v-if="board==='encounter'" aria-label="返回沿街见闻" @click="board='street'"><ChevronLeft/></button>
      <button v-if="nested" :aria-label="'返回'+(venue?places[venue]:'小镇生活')" @click="backToLife"><ChevronLeft/></button>
-     <h2 id="town-dialog-title">{{board==='bakery'?'麦香面包店':board==='journal'?'冬日手帐':board==='musicBox'?'冬日音乐盒':board==='life'?(venue?places[venue]:'小镇生活'):board==='find'?'找朋友':board==='hall'?'钟楼广场':board==='actor'?'人物与同屏':'小镇菜单'}}</h2>
+     <h2 id="town-dialog-title">{{board==='visitor'?'附近的居民':board==='street'?'沿街见闻':board==='encounter'?encounter?.name:board==='crew'?'双人柜台':board==='bakery'?'麦香面包店':board==='journal'?'冬日手帐':board==='musicBox'?'冬日音乐盒':board==='life'?(venue?places[venue]:'小镇生活'):board==='find'?'找朋友':board==='hall'?'钟楼广场':board==='actor'?'人物与同屏':'小镇菜单'}}</h2>
      <button :aria-label="onGame?'返回活动列表':'关闭'" @click="closeBoard"><X/></button>
     </header>
     <BakeryShift v-if="board==='bakery'" ref="bakery" :slug="v.slug" :slot="me" @mastered="master('bakery')"/>
+    <template v-else-if="board==='crew'">
+     <BakeryCrew v-if="shift" :state="shift" :busy="waiting" :online="connected" @command="command" @back="backToLife"/>
+     <p v-else role="status">正在确认{{requested==='baker'?'掌炉':'配餐'}}岗位…</p>
+    </template>
     <TownJournal v-else-if="board==='journal'" :slug="v.slug" :slot="me" :prizes="prizes" :stamps="stamps" :can-coop="!!identity&&me!==null&&visibility==='village'&&connected" @go="travel" @close="backToLife"/>
     <TownMusicBox v-else-if="board==='musicBox'" :slug="v.slug" :slot="me"/>
+    <template v-else-if="board==='street'">
+     <p class="t-help">点一位居民，查看正在进行的活动。蓝色名牌和小地图上的蓝点代表附近开启同屏的居民。</p>
+     <p v-if="streetOffline" class="t-help" role="status">暂时连不上小镇时钟，串门行程稍后重试。</p>
+     <button v-for="npc in encounters" :key="npc.id" class="t-row resident t-local" @click="meetNpc(npc)">
+      <Footprints/><span>{{npc.name}}</span><small>{{npc.event}}</small><ChevronRight/>
+     </button>
+     <p v-if="!encounters.length" class="t-help">附近暂时没有 NPC，到钟楼广场附近看看吧。</p>
+     <button @click="rendezvous"><Landmark/>走到钟楼广场</button>
+     <template v-if="me!==null&&identity">
+      <strong>联机散步</strong>
+      <p class="t-help">{{visibility==='hidden'?'你正在隐身。选择同屏范围后，就可以和附近的居民同行。':connectionText}}</p>
+      <button v-for="peer in online" :key="peer.id" class="t-row resident t-companion" @click="accompany(peer)">
+       <Users/><span>{{peer.slot+1}} 号 · {{peer.name||'小镇居民'}}</span><small>一起走</small><ChevronRight/>
+      </button>
+      <button @click="board='actor'">人物与同屏</button>
+     </template>
+     <button v-else @click="board='';emit('join')">加入小镇后联机散步</button>
+    </template>
+    <template v-else-if="board==='visitor'">
+     <template v-if="visitor">
+      <strong class="t-peer-name">{{visitor.name||'小镇居民'}} · {{visitor.slot+1}} 号</strong>
+      <p class="t-help">{{visitor.action==='idle'?'正在附近闲逛':'正在'+actions[visitor.action]}}。选「一起走」会跟着对方走，自己移动就能停下。去小屋只走到门口。</p>
+      <button class="t-primary" @click="accompany(visitor)"><Footprints/>一起走</button>
+      <div class="t-commands">
+       <button @click="perform('wave')">挥手问好</button>
+       <button @click="board='';locate(visitor.slot)">去小屋</button>
+      </div>
+     </template>
+     <p v-else role="status">这位居民已离开附近或暂停了同屏。</p>
+     <button @click="board='street'">沿街见闻</button>
+    </template>
+    <template v-else-if="board==='encounter'&&encounter">
+     <p class="t-encounter-event">{{encounter.event}}</p>
+     <p class="t-help">{{activityPrompt}}</p>
+     <template v-if="encounter.action==='piano'">
+      <p class="t-help" v-if="pianoPhase==='ready'||pianoPhase==='input'">点琴键或按数字 1–8 回奏；记不清时可以重听。</p>
+      <button v-if="pianoPhase==null" class="t-primary" @click="respond">{{activityAction}}</button>
+      <button v-if="pianoPhase==='ready'||pianoPhase==='input'" class="t-primary" @click="replayPiano">{{pianoPhase==='ready'?'听旋律':'重听旋律'}}</button>
+      <div v-if="pianoPhase==='ready'||pianoPhase==='playing'||pianoPhase==='input'||pianoPhase==='done'" class="t-piano t-piano-encounter" role="group" aria-label="街头旋律琴键" aria-keyshortcuts="1 2 3 4 5 6 7 8">
+       <button v-for="(key,i) in pianoKeys" :key="key" type="button" :data-piano-note="i" :class="{'is-playing':pianoLight===i}" :aria-pressed="pianoLight===i" :aria-label="key" :disabled="pianoPhase!=='input'" @click="playPianoKey(i)">{{i===7?'1̇':i+1}}</button>
+      </div>
+      <p class="t-piano-status" role="status" aria-live="polite">{{pianoStatus}}</p>
+      <button v-if="pianoPhase==='done'" class="t-primary block" @click="board=''">返回小镇</button>
+     </template>
+     <div v-else class="t-commands">
+      <button @click="board='street'">先逛逛</button>
+      <button @click="respond" class="t-primary">{{activityAction}}</button>
+     </div>
+    </template>
     <template v-else-if="board==='life'">
      <LifeGame v-if="game" :key="game" :game="game" @won="collect" @mastered="game&&master(game)" @back="returnToVenue"/>
      <template v-else-if="venue">
@@ -699,11 +1046,19 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
        <Croissant/><span>经营面包店<small>{{stamps.has('bakery')?'首日达标 · 继续经营':'接单、烘焙、出餐，升级设备'}}</small></span><ChevronRight/>
       </button>
       <section v-if="station" class="t-party">
+       <template v-if="station==='bakery'">
+        <strong><Users/>双人柜台</strong>
+        <p>一人烤面包，一人煮可可、抹酱并递餐。完成 3 单后，最后一单的出炉和交付者可收下「分享面包」纪念品。</p>
+        <div v-if="me!==null&&identity&&visibility==='village'" class="t-commands">
+         <button :disabled="!connected" data-duty="baker" @click="joinCrew('baker')">掌炉</button>
+         <button :disabled="!connected" data-duty="server" @click="joinCrew('server')">配餐</button>
+        </div>
+       </template>
        <strong><Users/>{{coop[station][0]}} · 1 至 6 人</strong>
        <p>凑齐 6 点完成一轮。多人轮流接力，4 秒内换人可多得一点。</p>
        <button v-if="!identity||me===null" @click="board='';emit('join')">先加入小镇</button>
        <template v-else-if="visibility!=='village'">
-        <p>同屏后，附近的小镇成员可以看到你的游戏位置、装扮、动作、宅地编号和公开昵称。退出活动后仍会同屏，可在「人物」里隐身。</p>
+        <p>附近的小镇成员可以看到你的游戏位置、装扮、动作、宅地编号和公开昵称，也能跟着你走。退出活动后仍会同屏，可在「同屏」里隐身。</p>
         <button @click="shareWith('village')">开启小镇成员同屏</button>
        </template>
        <button v-else :disabled="!connected" @click="joinGroup(station)">{{connected?'参加'+coop[station][0]:'正在连接…'}}</button>
@@ -723,15 +1078,17 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
        <button :disabled="loading" @click="board='journal'" data-opens="journal"><BookOpen/>冬日手帐</button>
        <button @click="board='musicBox'" data-opens="musicBox"><Music/>冬日音乐盒</button>
       </div>
+      <button class="t-row resident" @click="board='street'"><Footprints/><span>沿街见闻</span><small>联机散步 · 居民活动</small><ChevronRight/></button>
       <p class="t-help">在手帐里规划路线，或选一处直接出发。也可以点场景中的店铺、篝火和路牌。</p>
       <button v-for="(label,k) in places" :key="k" class="t-row resident" @click="travel(k)">
-       <component :is="placesIcon[k]"/><span>{{label}}</span><small>{{k==='bakery'?'经营 · ':''}}{{k in coop?'可联机 · ':''}}{{games.filter(g=>book[g][0]===k).length+(k==='bakery'?1:0)}} 项</small><ChevronRight/>
+       <component :is="placesIcon[k]"/><span>{{label}}</span><small>{{k==='bakery'?'经营 · ':''}}{{k in coop?'可联机 · ':''}}{{games.filter(g=>book[g][0]===k).length+(k==='bakery'?2:0)+(k in coop?1:0)}} 项</small><ChevronRight/>
       </button>
       <p class="t-help">本机纪念品 · {{prizes.length}} / {{entries.length}}</p>
       <p v-if="prizes.length">{{prizes.join(' · ')}}</p>
      </template>
     </template>
     <template v-else-if="board==='find'">
+     <button @click="board='street'"><Footprints/>沿街见闻 · 联机散步</button>
      <div class="t-row"><input type="search" v-model="term" placeholder="搜索居民昵称" maxlength="48"/><button v-if="me!==null" :aria-pressed="favoriteOnly" @click="favoriteOnly=!favoriteOnly"><Star/>收藏</button></div>
      <p v-if="finding">正在找朋友…</p>
      <p v-else-if="!found.length">还没找到符合条件的小屋。</p>
@@ -757,11 +1114,14 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
       <div class="t-audience" role="group" aria-label="谁能看到我">
        <button v-for="(label,key) in audience" :key="key" :aria-pressed="visibility===key" @click="shareWith(key)">{{label}}</button>
       </div>
-      <p class="t-help">每次进镇默认隐身。开启后，附近居民会看到游戏位置、装扮、动作、宅地编号和公开昵称。好友须互相收藏。进屋或切到后台暂停，回来后恢复。离线约 10 秒后从同屏消失。</p>
-      <p v-if="visibility!=='hidden'" class="t-help" role="status">{{connected?'附近有 '+online.length+' 位居民开启了同屏':'正在连接同屏…'}}</p>
-      <button class="t-row resident" v-for="peer in online" :key="peer.id" @click="board='';locate(peer.slot)">
-       <House/><span>{{peer.name||'匿名朋友'}} · {{peer.action==='idle'?'在小镇':actions[peer.action]}}</span><small>去小屋</small>
-      </button>
+      <p class="t-help">每次进镇默认隐身。所选范围内的附近居民能看到你的游戏位置、装扮、动作、宅地编号和公开昵称，也能点「一起走」跟随你。好友须互相收藏。选「隐身」可退出同屏。进屋或切到后台会暂停，回来后恢复。离线约 10 秒后从同屏消失。</p>
+      <p v-if="visibility!=='hidden'" class="t-help" role="status">{{connectionText}}</p>
+      <button v-if="visibility!=='hidden'" @click="rendezvous"><Landmark/>走到钟楼广场</button>
+      <div class="t-peer" v-for="peer in online" :key="peer.id">
+       <span>{{peer.slot+1}} 号 · {{peer.name||'小镇居民'}}<small>{{peer.action==='idle'?'在小镇':actions[peer.action]}}</small></span>
+       <button class="t-companion" @click="accompany(peer)">一起走</button>
+       <button @click="board='';locate(peer.slot)">去小屋</button>
+      </div>
      </template>
      <p v-else class="t-help">加入小镇后，可以和好友一起在这里散步。</p>
     </template>
@@ -773,6 +1133,7 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
       </select>
      </label>
      <CeremonyBanner v-if="v.ceremonyAt" :target-at="v.ceremonyAt" :title="v.name+' · 节日仪式'" compact @illuminate="light"/>
+     <button v-if="board==='hall'" :disabled="loading" @click="rendezvous"><Landmark/>走到钟楼广场</button>
      <button :disabled="loading" @click="openLife()"><TentTree/>小镇生活</button>
      <div class="t-commands">
       <button @click="light"><Sparkles/>集体点亮</button>
@@ -800,8 +1161,12 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
 .t-game .t-sheet{scrollbar-width:none;overscroll-behavior:contain}
 .t-game .t-sheet::-webkit-scrollbar{display:none}
 .t-game .t-sheet.t-bakery{width:min(720px,96vw);max-height:calc(100dvh - var(--edge-top) - var(--edge-bottom));background:#0d283e}
+.t-game .t-sheet.t-bakery:has(.crew.running){width:min(1220px,100vw,calc((100dvh - 60px)*2.08));max-height:100dvh;padding:0;gap:0;overflow:hidden;border:0}
+.t-sheet:has(.crew.running)>header{display:none}
 .t-game .t-sheet.t-activity{width:min(456px,96vw);max-height:calc(100dvh - var(--edge-top) - var(--edge-bottom));background:#0d283ef5}
 .t-game .t-sheet .t-shop{padding-block:12px;background:#ffda911c!important;border-color:#ffda9160!important;color:var(--gold)}
+.t-piano-status{text-align:center;min-height:1.5em}
+.t-game .t-piano-encounter button.is-playing{background:#ffd47c!important;color:#352b24;box-shadow:0 0 0 2px #fff1c8,0 0 18px #ffd47c80}
 .t-shop small{margin-top:5px;letter-spacing:normal}
 .t-shop svg:first-child{width:26px;height:26px}
 .t-game .t-sheet .t-row small{letter-spacing:0}
@@ -815,6 +1180,18 @@ onBeforeUnmount(()=>{disposed=true;worker?.terminate();presence?.dispose();rende
  .t-activity :deep(.activity-stage){height:92px}
 }
 .t-game .t-life{position:absolute;top:calc(var(--view-top) + 100px);left:var(--view-left);color:var(--gold);padding-inline:11px}
+.t-peer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;align-items:center}
+.t-names{position:absolute;inset:0;pointer-events:none}
+.t-game .t-names .t-name-tag{position:absolute;top:0;left:0;visibility:hidden;pointer-events:auto;font-size:12px;font-weight:600;min-height:32px;max-width:106px;gap:4px;padding:3px 9px;color:#e3fbff;background:#123d4df5;border:1px solid #85e7f2;backdrop-filter:none}
+.t-name-tag span{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.t-game .t-name-tag svg{width:14px;height:14px;color:#8ceafa}
+.t-peer-name{overflow-wrap:anywhere}
+.t-encounter-event{margin:2px 0 0;color:var(--gold);font-size:13px;font-weight:600}
+.t-peer span small{display:block;color:#c4dbe9;font-size:12px;margin-top:3px}
+.t-peer span,.t-companion-walk strong{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:13px}
+.t-companion-walk strong{max-width:min(47vw,260px)}
+.t-game .t-sheet .t-peer button{font-size:13px;padding:0 8px}
+.t-game .t-sheet .t-companion{color:var(--gold)}
 .t-party{display:grid;gap:7px;background:#ffe4ae0d;padding:14px;border:var(--rim);border-radius:24px}
 .t-party strong{color:var(--gold);display:flex;gap:6px;align-items:center}
 .t-party p{font-size:13px;color:#c9dae6}

@@ -20,7 +20,7 @@ export type Visit={slot:number;nickname:string;at:number}
 type Rooms=Partial<Record<Exclude<Zone,'ground'>,Pick<Look,'paper'|'floor'|'light'>>>
 export type Design={privacy:'public'|'members'|'private';look:Look;items:Item[];rooms?:Rooms;activeZone?:Zone}
 export const roomLook=(design:Design,zone:Zone):Look=>zone==='ground'?{...design.look}:{...design.look,...design.rooms?.[zone]}
-export type Home=Design & {slot:number;version:number;mine:boolean;visits:Visit[];notes:(Visit & {id:string;text:string})[]}
+export type Home=Design & {slot:number;version:number;mine:boolean;visits:Visit[];npcVisits?:{id:number;at:number}[];notes:(Visit & {id:string;text:string})[]}
 export const catalogue: Record<string,[string,number,number]>={
  fireplace:['砖砌壁炉',2,1],record:['唱片机',1,1],book:['留言簿',1,1],photo:['照片墙',2,1],mailbox:['信箱',1,1],
  sofa:['绒布沙发',3,1],chair:['木椅',1,1],bed:['松木床',2,3],table:['圆桌',2,2],lamp:['落地灯',1,1],plant:['盆栽',1,1],shelf:['书柜',2,1],

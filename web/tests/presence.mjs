@@ -22,12 +22,12 @@ globalThis.window=Object.assign(new EventTarget(),{
   setTimeout,clearTimeout,
 })
 const calls=[], seen=[], statuses=[], connected=[]
-let hold,code=200,camp
+let hold,code=200,camp,crew
 globalThis.fetch=async (url,options)=>{
   const body=JSON.parse(options.body)
   calls.push({url,options,body})
   if(hold&&body.mode!=='hidden')await hold
-  return {ok:code===200,status:code,json:async()=>({peers:[{id:'p'}],camp})}
+  return {ok:code===200,status:code,json:async()=>({peers:[{id:'p'}],camp,crew})}
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
 const pose={x:1.245,z:-1.234,yaw:25,action:'wave',look:{hair:0,coat:3,scarf:1,face:2},junk:'discard'}
@@ -190,3 +190,159 @@ assert.equal(calls.at(-1).body.camp.action,'join')
 assert.equal(calls.at(-1).body.camp.activity,'fire')
 fire.dispose()
 console.log('Camp visibility, opt-in, retry, leave and background cancellation passed')
+
+const shifts=[]
+const staff=createPresence({
+  slug:'winter',owner:{token:'test-token'},sample:()=>pose,update:()=>{},
+  crew:(state,error)=>{
+    shifts.push({state,error})
+    // Closing the board synchronously sends a second leave.
+    if(!state)staff.crew('leave')
+  },
+  camp:state=>states.push(state),
+})
+const last=()=>calls.at(-1).body
+camp={...camp,activity:'bakery',seat:-1}
+assert.equal(staff.crew('server'),false)
+staff.setVisibility('village')
+await settle()
+staff.camp('join','bakery')
+camp.seat=1
+await advance()
+assert.equal(last().camp.action,'join')
+staff.camp('leave','bakery')
+assert.equal(staff.crew('baker'),true)
+camp.seat=-1
+code=503
+await advance()
+const departing=last().camp
+assert.equal(departing.action,'leave')
+assert.equal(departing.activity,'bakery')
+code=200
+await advance()
+assert.deepEqual(last().camp,departing)
+assert.equal(shifts.length,0)
+crew={role:'baker',paired:true,number:321}
+await advance()
+assert.equal(last().crew.op,'baker')
+assert.equal(shifts.at(-1).state.role,'baker')
+assert.equal(staff.crew('bake',321,0),true)
+assert.equal(staff.crew('bake',321,0),false)
+code=503
+await advance()
+const baking=last().crew
+assert.equal(baking.op,'bake')
+code=200
+await advance()
+assert.deepEqual(last().crew,baking)
+
+// Changing boards while a scoring action is in flight must ignore stale callbacks.
+hold=new Promise(resolve=>{release=resolve})
+staff.crew('oven',321)
+await advance()
+const countBeforeExit=shifts.length
+staff.crew('leave')
+staff.camp('join','bakery')
+release()
+await settle()
+assert.equal(shifts.length,countBeforeExit)
+hold=null
+crew=null
+await advance()
+assert.equal(last().crew.op,'leave')
+camp.seat=0
+await advance()
+assert.equal(last().camp.action,'join')
+assert.equal(states.at(-1).seat,0)
+staff.camp('leave','bakery')
+staff.crew('server')
+camp.seat=-1
+await advance()
+assert.equal(last().camp.action,'leave')
+crew={role:'server',paired:true,number:321}
+await advance()
+assert.equal(last().crew.op,'server')
+staff.crew('leave')
+staff.crew('baker')
+crew=null
+await advance()
+assert.equal(last().crew.op,'leave')
+crew={role:'baker',paired:true,number:321}
+await advance()
+assert.equal(last().crew.op,'baker')
+
+// Lost acknowledgments must not retain a ghost seat or repeat an expired order.
+staff.crew('bake',321,0)
+code=503
+await advance()
+const lost=last()
+await advance(8600)
+assert.equal(last().mode,'hidden')
+assert.equal(last().session,lost.session)
+assert.equal(shifts.at(-1).error,'offline')
+assert.equal(staff.crew('bake',321,0),false)
+code=200
+crew=null
+await advance()
+assert.notEqual(last().session,lost.session)
+assert.equal(last().crew,undefined)
+staff.crew('server')
+await advance()
+staff.crew('server')
+crew={role:'server',paired:true,number:345}
+await advance()
+staff.crew('leave')
+code=503
+await advance()
+const leaving=last()
+await advance()
+assert.deepEqual(calls.at(-2).body.crew,leaving.crew)
+assert.equal(last().mode,'hidden')
+assert.equal(last().session,leaving.session)
+code=200
+crew=null
+await advance(4500)
+assert.notEqual(last().session,leaving.session)
+hold=new Promise(resolve=>{release=resolve})
+staff.crew('baker')
+await advance()
+const joining=last()
+document.hidden=true
+document.dispatchEvent(new Event('visibilitychange'))
+assert.equal(last().mode,'hidden')
+assert.equal(last().session,joining.session)
+release()
+await settle()
+document.hidden=false
+document.dispatchEvent(new Event('visibilitychange'))
+await settle()
+assert.notEqual(last().session,joining.session)
+assert.equal(last().crew,undefined)
+assert.equal(last().camp,undefined)
+staff.dispose()
+assert.ok(calls.every(({body})=>!body.crew||!body.camp))
+console.log('Crew handoff, retry IDs, expired actions, failed leave and background cancellation passed')
+
+// A stable authorized roster is acknowledged by digest and rendered from the
+// existing client cache. This models a rolling new/old server deployment.
+const deltaPeers=[{id:'peer-1',name:'居民',slot:2,x:1,z:2,yaw:.5,action:'idle',look:{hair:1,coat:2,scarf:3,face:4}}]
+const deltaDigest='a'.repeat(64)
+const deltaCalls=[],deltaSeen=[]
+let deltaCount=0
+globalThis.fetch=async (url,options)=>{
+  const body=JSON.parse(options.body);deltaCalls.push(body);++deltaCount
+  return {ok:true,status:200,json:async()=>deltaCount===1
+    ?{peers:deltaPeers,peersDigest:deltaDigest,camp:null,crew:null}
+    :{peers:null,peersDigest:deltaDigest,camp:null,crew:null}}
+}
+const compact=createPresence({slug:'winter',owner:{token:'test-token'},sample:()=>pose,update:(rows)=>deltaSeen.push(rows)})
+compact.setVisibility('friends')
+await settle()
+time+=1250;tick();await settle()
+assert.equal(deltaCalls[1].peerDigest,deltaDigest)
+assert.deepEqual(deltaSeen.at(-1),deltaPeers)
+const fullWire=JSON.stringify({peers:deltaPeers,peersDigest:deltaDigest,camp:null,crew:null})
+const deltaWire=JSON.stringify({peers:null,peersDigest:deltaDigest,camp:null,crew:null})
+assert.ok(new TextEncoder().encode(deltaWire).byteLength<new TextEncoder().encode(fullWire).byteLength)
+console.log('Presence digest delta passed',{fullBytes:fullWire.length,deltaBytes:deltaWire.length})
+compact.dispose()

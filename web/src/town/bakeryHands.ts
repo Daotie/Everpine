@@ -8,6 +8,7 @@ export interface CounterState extends BakeryView{
  first:boolean
  earnings:number
  message:string
+ role?:'baker'|'server'
 }
 const index=(item:string)=>Number(item.split('-')[1])
 const kind=(item:string)=>item.split('-')[0]
@@ -30,6 +31,7 @@ export function useHands(state:CounterState,act:(action:Action,i?:number,target?
  watch(()=>state.orders.map(o=>o.id),(ids,previous)=>{
   const left=previous.filter(id=>!ids.includes(id))
   if(!left.length||state.paused)return
+  if(state.role){cancel();return}
   if(picked.value==='plate'||finger?.from==='plate'){
    const aiming=index(over.value)
    if(aiming&&ids.includes(aiming))return
@@ -53,6 +55,12 @@ export function useHands(state:CounterState,act:(action:Action,i?:number,target?
   return false
  }
  function pickup(from:string,byTap:boolean){
+  if(state.role){
+   const oven=['dough','oven'].includes(kind(from))
+   if(oven&&state.role!=='baker')return notice('面包和烤箱交给掌炉伙伴吧')
+   if(!oven&&state.role==='baker'&&from!=='bin')return notice('出炉后，伙伴会接手配餐和递餐')
+   if(oven&&state.plate>=0)return notice('这份面包已经出炉，等伙伴递餐')
+  }
   const i=index(from)
   switch(kind(from)){
    case 'dough':

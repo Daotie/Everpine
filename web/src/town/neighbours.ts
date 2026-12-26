@@ -20,7 +20,7 @@ export function neighbours(plan:Plan,low:boolean){
   let changed=false
   for(const [id,p] of actors){
    const peer=close.find(r=>r.slot===id)
-   if(peer&&sameLook(p.peer.look,peer.look)){
+   if(peer&&peer.id===p.peer.id&&sameLook(p.peer.look,peer.look)){
     const prev=p.peer
     if(prev.x!==peer.x||prev.z!==peer.z||prev.yaw!==peer.yaw||prev.action!==peer.action)changed=true
     p.peer=peer
@@ -33,6 +33,7 @@ export function neighbours(plan:Plan,low:boolean){
   const peer=queued.shift()
   if(peer){
    const avatar=traveller(peer.look,false)
+   avatar.root.userData.peerId=peer.id
    root.add(avatar.root)
    actors.set(peer.slot,{avatar,peer,stale:true})
   }

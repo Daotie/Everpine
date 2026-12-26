@@ -180,6 +180,85 @@ final class VillageHomeTest extends TestCase
         $this->getJson($url)->assertOk()->assertJsonPath('trees.1.nickname',null)->assertJsonPath('trees.1.share',null);
     }
 
+    public function test_street_schedule_is_shared_and_only_a_homeowner_sees_due_simulated_visits(): void
+    {
+        $this->freezeTime();
+        [$root,$a,$b,,$invite] = $this->village('unlisted');
+        $this->withoutToken()->getJson("$root/street")->assertForbidden();
+        $first = $this->getJson("$root/street", ['X-Village-Invite'=>$invite])->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')->assertJsonCount(2, 'visits')->json();
+        $this->assertSame(now()->getTimestampMs(), $first['now']);
+        [$next,$later] = $first['visits'];
+        $this->assertEqualsCanonicalizing(['id','slot','at'], array_keys($next));
+        $this->assertContains($next['id'], [0,1,2]);
+        $this->assertNotSame($next['id'], $later['id']);
+        $this->assertSame(30000, $next['at'] - $first['now']);
+        $this->assertSame(120000, $later['at'] - $next['at']);
+        $this->withToken($a)->getJson("$root/street")->assertExactJson($first);
+        $this->withToken($b)->getJson("$root/street")->assertExactJson($first);
+        [$owner,$guest] = $next['slot'] ? [$b,$a] : [$a,$b];
+        $address = "$root/homes/".$next['slot'];
+        $this->travel(29999)->milliseconds();
+        $this->withToken($owner)->getJson($address)->assertOk()->assertJsonPath('npcVisits', []);
+        $this->travel(1)->milliseconds();
+        $due = [Arr::only($next, ['id','at'])];
+        $this->getJson($address)->assertOk()->assertJsonPath('npcVisits', $due)->assertJsonPath('visits', []);
+        $this->getJson($address)->assertOk()->assertJsonPath('npcVisits', $due);
+        $this->withToken($guest)->getJson($address)->assertOk()->assertJsonMissingPath('npcVisits');
+        $this->postJson($address.'/visit')->assertOk()->assertJsonMissingPath('npcVisits');
+        $data = $this->withToken($owner)->getJson($address)->assertOk()
+            ->assertJsonPath('npcVisits', $due)->assertJsonCount(1, 'visits')->json();
+        $data['privacy'] = 'private';
+        $this->putJson($address, Arr::only($data, ['privacy','items','look','version']))->assertOk();
+        $this->withToken($guest)->getJson($address)->assertForbidden();
+        $this->postJson($address.'/visit')->assertForbidden();
+        $this->getJson("$root/street")->assertOk()->assertJsonPath('visits.0', $next)
+            ->assertJsonPath('visits.1', $later)->assertJsonCount(3, 'visits');
+        $this->travel(120)->seconds();
+        $this->getJson("$root/street")->assertOk()->assertJsonCount(4, 'visits');
+    }
+
+    public function test_street_schedule_avoids_empty_plots_and_never_transfers_to_the_next_resident(): void
+    {
+        $this->freezeTime();
+        [$root,$a,$b,$tree] = $this->village();
+        $village = DB::table('villages')->where('slug',basename($root))->value('id');
+        $rows = DB::table('village_members')->where('village_id', $village);
+        (clone $rows)->where('slot', 0)->update(['status'=>'pending']);
+        (clone $rows)->where('slot', 1)->update(['slot'=>777]);
+        DB::table('villages')->where('id', $village)->update(['next_plot'=>778]);
+        $this->getJson("$root/street")->assertOk()->assertJsonPath('visits.0.slot', 777)
+            ->assertJsonPath('visits.1.slot', 777);
+        $this->travel(31)->seconds();
+        $this->withToken($b)->getJson("$root/homes/777")->assertOk()->assertJsonCount(1, 'npcVisits');
+        $this->postJson($root.'/leave', ['treeId'=>$tree])->assertOk();
+        $this->getJson("$root/street")->assertOk()->assertJsonPath('visits', []);
+        $this->postJson($root.'/join', ['treeId'=>$tree])->assertOk()->assertJsonPath('slot', 778);
+        $this->getJson("$root/homes/778")->assertOk()->assertJsonPath('npcVisits', []);
+        $this->getJson("$root/street")->assertOk()->assertJsonPath('visits.0.slot', 778);
+    }
+
+    public function test_street_history_is_bounded_expires_and_never_invents_missed_stops(): void
+    {
+        $this->freezeTime();
+        [$root,$a,$b,$tree] = $this->village();
+        $this->withToken($b)->postJson($root.'/leave', ['treeId'=>$tree])->assertOk();
+        $this->withToken($a)->getJson("$root/street")->assertOk()->assertJsonCount(2, 'visits');
+        $this->travel(2)->hours();
+        $this->getJson("$root/homes/0")->assertOk()->assertJsonCount(2, 'npcVisits');
+        $this->getJson("$root/street")->assertOk()->assertJsonCount(4, 'visits');
+        for ($i=0; $i<13; $i++) {
+            $this->travel(120)->seconds();
+            $this->getJson("$root/street")->assertOk()->assertJsonCount(4, 'visits');
+        }
+        $log = $this->getJson("$root/homes/0")->assertOk()->assertJsonCount(12, 'npcVisits')
+            ->assertJsonPath('visits', [])->json('npcVisits');
+        $this->assertGreaterThan($log[1]['at'], $log[0]['at']);
+        $this->travel(7)->hours();
+        $this->getJson("$root/homes/0")->assertOk()->assertJsonPath('npcVisits', []);
+        $this->getJson("$root/street")->assertOk()->assertJsonCount(2, 'visits');
+    }
+
     public function test_large_directory_returns_only_requested_plots_and_finds_distant_residents(): void
     {
         [$url,$a,$b] = $this->village();

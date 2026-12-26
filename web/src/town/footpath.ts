@@ -9,8 +9,12 @@ export function footpath(p:Plan,bound:number,spots:ReadonlyArray<Point & {kind:s
   props=new Cells(3)
   for(const item of objects)props.add(item)
  }
+ // The minimap and walking area are square. Network poses are rounded.
+ function within({x,z}:Point,margin=0){
+  return Math.abs(x)<=bound+margin&&Math.abs(z)<=bound+margin
+ }
  function free({x,z}:Point){
-  if(Math.abs(x)>bound||Math.abs(z)>bound||p.water(x,z)<.84)return false
+  if(!within({x,z})||p.water(x,z)<.84)return false
   const side=Math.abs(x)
   for(const s of spots){
    if(s.kind==='hall')continue
@@ -75,5 +79,5 @@ export function footpath(p:Plan,bound:number,spots:ReadonlyArray<Point & {kind:s
   })
   return slot
  }
- return {populate,free,clear,find,nearby}
+ return {populate,free,clear,find,nearby,within}
 }

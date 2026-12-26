@@ -13,7 +13,7 @@ import { canInstallPwa, triggerInstallPwa } from './pwa'
 import type { Tree } from './api'
 import MusicPlayer from './MusicPlayer.vue'
 
-const props = defineProps<{ due: number; tree: Tree; owner: boolean; progress: number }>()
+const props = defineProps<{ due: number; tree: Tree; owner: boolean; progress: number; newYearEnabled?: boolean }>()
 const emit = defineEmits<{ notifications: []; keys: []; edit: []; preview: [fraction: number]; navigate: [path: string] }>()
 const open = ref('')
 const playing = ref(false)
@@ -35,6 +35,7 @@ const spaces = [
   { path: '/capsules', label: 'capsules', sub: 'capsulesHint' },
   { path: '/memories', label: 'memories', sub: 'memoriesHint' },
 ] as const
+const newYearPath = computed(() => props.tree.year === 2027 && props.tree.share ? '/newyear/' + props.tree.share : '/newyear')
 
 function statusText(id: typeof settings[number]['id']): string {
   if (id === 'growth' && demo.value) return t('growthHint')
@@ -92,6 +93,10 @@ onBeforeUnmount(() => {
       <header><h3>{{ t('space') }}</h3><button :title="t('closeSpace')" @click="close"><X /></button></header>
 
       <div class="space-links">
+        <button v-if="newYearEnabled" type="button" class="space-row newyear-row" @click="go(newYearPath)">
+          <Sparkles />
+          <div><b>{{ t('newYear') }}</b><sub>{{ t('newYearHint') }}</sub></div>
+        </button>
         <button v-for="sp in spaces" :key="sp.path" type="button" class="space-row" @click="go(sp.path)">
           <SpaceStamp :path="sp.path" />
           <div><b>{{ t(sp.label) }}</b><sub>{{ t(sp.sub) }}</sub></div>

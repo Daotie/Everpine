@@ -32,7 +32,7 @@ export type Outfit=Record<keyof typeof choices,number>
 export const actions={idle:'结束动作',wave:'招手',dance:'跳舞',sit:'坐长椅',warm:'烤火',snow:'堆雪人',piano:'弹琴',skate:'滑冰'}
 export type Activity=keyof typeof actions
 export type Pose={x:number;z:number;yaw:number;look:Outfit;action:Activity}
-export type Neighbour=Pose&{slot:number}
+export type Neighbour=Pose&{slot:number;id?:string}
 export function outfit(o?:Partial<Outfit>):Outfit{
  const pick=(k:keyof Outfit)=>{
   const v=o?.[k]

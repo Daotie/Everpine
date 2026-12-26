@@ -68,6 +68,7 @@ const VillagePage = defineAsyncComponent(() => import('./VillagePage.vue'))
 const MemoriesPage = defineAsyncComponent(() => import('./MemoriesPage.vue'))
 const PrivacySecurityPage = defineAsyncComponent(() => import('./PrivacySecurityPage.vue'))
 const StatusPage = defineAsyncComponent(() => import('./StatusPage.vue'))
+const NewYearPage = defineAsyncComponent(() => import('./newyear/NewYearPage.vue'))
 
 const OPS_PATH = (import.meta.env.VITE_OPS_PATH || '/ops-console').replace(/\/+$/, '')
 
@@ -154,7 +155,12 @@ const layoutConflict = ref(false)
 let readSeq = 0
 
 const showSnow = computed(() => current.value.snow && !localOff.snow && !localOff.motion && !weakNetMode() && !reduced.value)
-const editEffects = ref(false)
+const editStart = ref<'look'|'profile'|'access'>('look')
+function editSpace(start:'look'|'profile'|'access'='look') {
+  if (!canEditTree.value || busy.value) return
+  editStart.value=start
+  modal('edit')
+}
 const visible = computed(() => current.value.wishes.filter(w => w.slot !== null))
 const page = ref(0)
 const direction = ref(1)
@@ -268,7 +274,7 @@ const {status:editHint,clear:clearEdit}=useAutoDraft(
   ()=>({text:editReceiptBody.value}),d=>{editReceiptBody.value=d.text},
   {empty:d=>!d.text,expires:()=>editingReceipt.value?.opensAt ? editingReceipt.value.opensAt*1000 : undefined}
 )
-const editor = ref<{clearDraft:()=>Promise<void>}>()
+const editor = ref<{clearDraft:()=>Promise<void>;allowLeave:()=>Promise<boolean>}>()
 const layoutEditor = ref<{clearDraft:()=>Promise<void>;flushDraft:()=>Promise<boolean>}>()
 async function setupAlerts() {
   if (busy.value || !canContinue.value) return
@@ -320,7 +326,10 @@ const demoGrowth = ref(1)
 const growthProgress = computed(() => !tree.value ? demoGrowth.value : progress(current.value.growth, visible.value.length, current.value.createdAt, current.value.opensAt, now.value))
 const scale = computed(() => (localOff.growth ? 1 : treeScale(growthProgress.value)))
 const stageLevel = computed<0 | 1 | 2 | 3 | 4>(() => (localOff.growth || (tree.value && current.value.growth === 'off') ? 4 : growthStage(growthProgress.value)))
-const routeMode = ref<'main' | 'collective' | 'ops' | 'capsules' | 'village' | 'memories' | 'privacy' | 'security' | 'status'>('main')
+const routeMode = ref<'main' | 'collective' | 'ops' | 'capsules' | 'village' | 'memories' | 'privacy' | 'security' | 'status' | 'newyear'>('main')
+const newYearShare = ref('')
+const newYearEnabled = ref(false)
+const creatingNewYear = ref(false)
 const villageSlug = ref('')
 const noticeCount = computed(() => unreadNotices(now.value).length + (current.value.unreadNotifications || 0))
 const myCollectiveShares = ref<string[]>([])
@@ -375,12 +384,13 @@ async function perform(fn: () => Promise<void>) {
 }
 
 function modal(name = '') {
+  if (name !== 'create') creatingNewYear.value = false
   if(name!==panel.value)identityStep.value=''
   if(name !== 'notifications') calendarSettings.value=false
   error.value = ''
   toast.value = ''
   panel.value = name
-  if (!editing.value) editEffects.value = false
+  if (!editing.value) editStart.value = 'look'
   if (name !== 'keys') {
     editingReceipt.value=null
     editReceiptBody.value=''
@@ -426,6 +436,7 @@ async function canLeave() {
   if (!await saveBeforeNavigation()) return false
   if (panel.value === 'write' && composer.value && !await composer.value.allowDiscard()) return false
   if (panel.value === 'layout' && !await allowLayoutExit()) return false
+  if (editor.value && !await editor.value.allowLeave()) return false
   return !fresh.value || canContinue.value || await confirmAction('继续离开', '还没有备份密钥。关闭或刷新页面后，可能无法找回这棵树。仍要继续吗？')
 }
 async function close() {
@@ -559,7 +570,12 @@ function setPrimary(year:number,id:string) {
 }
 async function anotherTree(){
   if(keyring.value.some(c=>c.year===season.value&&!c.paired) &&
-    !await confirmAction('再种一棵树','今年已经有树了。新树有独立的密钥、通知和祝福，原树会保留。仍要创建吗？'))return
+    !await confirmAction('再种一棵树','今年已经有树了。新树有独立的密钥、通知和祝福，原树会保留。仍要创建吗？')) {
+    // A cancelled confirmation must never leak the New Year creation intent
+    // into a later ordinary tree creation flow.
+    creatingNewYear.value = false
+    return
+  }
   modal('create')
 }
 function recentCards() {
@@ -609,6 +625,35 @@ async function route(initial = false) {
   if (p === OPS_PATH || location.hostname.startsWith('ops.')) {
     routeMode.value = 'ops'
     setRobotsMeta(true)
+    return
+  }
+  const newYearMatch = p.match(/^\/newyear\/([a-f0-9]{32})$/)
+  if (newYearMatch) {
+    newYearShare.value = newYearMatch[1]
+    routeMode.value = newYearEnabled.value ? 'newyear' : 'main'
+    // Share links may contain personal wishes. Keep them out of search indexes
+    // even while the activity is enabled.
+    setRobotsMeta(true)
+    return
+  }
+  if (p === '/newyear') {
+    if (!newYearEnabled.value) {
+      routeMode.value = 'main'
+      setRobotsMeta(true)
+      return
+    }
+    const card = keyring.value.find(item => item.year === 2027 && !item.paired)
+    if (card) {
+      try {
+        const owned = await manage(card.key)
+        if (owned.share) {
+          visit('/newyear/' + owned.share)
+          newYearShare.value = owned.share
+        }
+      } catch { /* show the activity landing page when the saved key is stale */ }
+    }
+    routeMode.value = 'newyear'
+    setRobotsMeta(false)
     return
   }
   if (p === '/collective') {
@@ -800,18 +845,46 @@ function newsAction(name:NewsAction) {
   if(name==='alerts' && keyring.value.length){calendarSettings.value=true;modal('notifications');return}
   if(!canEditTree.value)return modal('keys')
   if(name==='inbox') return modal('inbox')
-  editEffects.value=true
-  modal('edit')
+  editSpace('access')
 }
 let newsTimer=0, newsLoading=false
 async function refreshNews() {
   if(document.hidden || newsLoading)return
   newsLoading=true
   try {
-    const data=await request<{announcement?:string}>('site-status')
+    const data=await request<{announcement?:string;features?:Record<string,unknown>}>('site-status')
     if(typeof data.announcement==='string')announcement.value=data.announcement.trim()
+    newYearEnabled.value=data.features?.new_year_activity === true || data.features?.new_year_activity === 1 || data.features?.new_year_activity === '1'
+    if (!newYearEnabled.value && routeMode.value === 'newyear') {
+      routeMode.value = 'main'
+      newYearShare.value = ''
+      creatingNewYear.value = false
+    } else if (newYearEnabled.value && routeMode.value === 'main' && location.pathname.startsWith('/newyear')) {
+      void route()
+    }
   } catch { /* Retry on reconnect or when the page is visible again. */ }
   finally {newsLoading=false}
+}
+
+// Keep the owner pulse adaptive to the server-advertised interval. Guests use a
+// longer cadence, and hidden or modal views do not spend requests at all.
+function scheduleSync(delay = 1000) {
+  clearTimeout(syncTimer)
+  syncTimer = window.setTimeout(async () => {
+    if (!tree.value) {
+      scheduleSync(30000)
+      return
+    }
+    if (document.hidden || panel.value || busy.value) {
+      scheduleSync(10000)
+      return
+    }
+    await refresh(false)
+    const wait = pollAfter > performance.now()
+      ? Math.max(1000, Math.min(30000, pollAfter - performance.now()))
+      : 3000
+    scheduleSync(wait)
+  }, Math.max(250, delay))
 }
 
 function visibility() {
@@ -821,6 +894,7 @@ function visibility() {
     void request('health').then(()=>{ if(serverNow()) now.value=serverNow() }).catch(()=>{})
     void refresh()
   }
+  scheduleSync(document.hidden ? 10000 : 1000)
 }
 function pageShown(event: PageTransitionEvent) {
   if (event.persisted) visibility()
@@ -836,7 +910,7 @@ onMounted(() => {
   window.addEventListener('keydown', keyboard)
   document.addEventListener('visibilitychange', visibility)
   clock = window.setInterval(() => (now.value = serverNow() || now.value + 1), 1000)
-  syncTimer = window.setInterval(()=>void refresh(false), 2000)
+  scheduleSync(1000)
   window.addEventListener('online',visibility)
 })
 
@@ -846,7 +920,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', keyboard)
   clearInterval(newsTimer)
   clearInterval(clock)
-  clearInterval(syncTimer)
+  clearTimeout(syncTimer)
   window.removeEventListener('popstate', onNavigation)
   window.removeEventListener('pageshow', pageShown)
   document.removeEventListener('visibilitychange', visibility)
@@ -863,8 +937,10 @@ function save(data: Profile, opensAt: number | null, rememberMe: boolean) {
       modal()
       notify(saved ? '已保存，所有祝福都还在' : '已保存树的设置，未能更新本机的树名')
     } else {
+      const forceNewYear = creatingNewYear.value
+      creatingNewYear.value = false
       const { token, secret, publicKey, ownerHash } = await generate()
-      const t = await request('trees', 'POST', { ...data, opensAt, publicKey, ownerHash })
+      const t = await request('trees', 'POST', { ...data, opensAt, publicKey, ownerHash, ...(forceNewYear ? { year: 2027 } : {}) })
       const key = { tree: t.id, token, secret }
       const completedEditor=editor.value
       if (!(await enter(t, key))) return
@@ -944,7 +1020,7 @@ async function copy(value: string, isKey = false, draft = false, customMsg?: str
   }
   if (ok) {
     if (isKey && owner.value && value === keyText(owner.value)) awaitingBackup.value = owner.value.tree
-    notify(customMsg || (draft ? '已复制正文，请留意剪贴板隐私' : isKey ? '已复制密钥，请妥善保管' : '已复制公开链接'))
+    notify(customMsg || (draft ? '已复制正文，请留意剪贴板隐私' : isKey ? '已复制密钥，请妥善保管' : '已复制访问链接'))
   } else {
     error.value = '复制失败，请长按或选中后手动复制'
   }
@@ -1410,7 +1486,7 @@ async function renew() {
   if (!await confirmAction('重置链接', '旧链接、二维码和海报将立即失效。已保存的内容无法远程撤回。确定重置吗？')) return
   void perform(async () => {
     update(await currentOwnerRequest('/renew', 'POST', {}))
-    notify('已生成新的公开链接')
+    notify(tree.value?.visibility === 'private' ? '旧链接已失效，新链接仍为停用状态' : '已生成新的分享链接')
   })
 }
 
@@ -1418,7 +1494,7 @@ function receiving() {
   void perform(async () => {
     const accepting = !tree.value!.accepting
     update(await currentOwnerRequest('/receiving', 'PATCH', { accepting }))
-    notify(accepting ? '已恢复收信，原链接仍可使用' : '已暂停收信，已有祝福仍可拆阅')
+    notify(!accepting ? '已暂停收信，已有祝福仍可拆阅' : tree.value?.visibility === 'private' ? '已恢复收信，访客仍不能进入私密树' : '已恢复收信，访问者可以挂祝福')
   })
 }
 
@@ -1511,6 +1587,7 @@ function onShareStatus(msg: string, isErr = false) {
     @tree-deleted="onTreeDeletedFromPrivacy"
   />
   <StatusPage v-else-if="routeMode === 'status'" @home="home" />
+  <NewYearPage v-else-if="routeMode === 'newyear' && newYearEnabled" :share="newYearShare" @home="home" @create="home(); creatingNewYear=true; anotherTree()" />
   <template v-else>
   <main class="world" :class="{ 'preview-growth': !tree, 'quiet-scene': localOff.motion || reduced }">
     <WinterSky :scene="tree ? current.scene : 3" :foreground="current.foreground" :snow="showSnow" />
@@ -1518,7 +1595,7 @@ function onShareStatus(msg: string, isErr = false) {
     <nav>
       <button class="brand" @click="home" :aria-label="translate('home')"><img src="/pine.svg" alt=""><b>Everpine</b><span>冬枝</span></button>
       <aside>
-        <TopControls :due="noticeCount" :tree="current" :owner="!!owner && !tree?.deviceAccess" :progress="growthProgress" @preview="demoGrowth = $event" @edit="editEffects = true; modal('edit')" @navigate="navigateTo" @notifications="modal('notifications')" @keys="modal('keys')" />
+        <TopControls :due="noticeCount" :tree="current" :owner="!!owner && !tree?.deviceAccess" :progress="growthProgress" :new-year-enabled="newYearEnabled" @preview="demoGrowth = $event" @edit="editSpace('profile')" @navigate="navigateTo" @notifications="modal('notifications')" @keys="modal('keys')" />
         <button class="nav-card my-tree" :title="translate('myTrees')" :aria-label="translate('myTrees')" @click="modal('keys')"><KeyRound />{{ translate('myTrees') }}</button>
       </aside>
     </nav>
@@ -1542,7 +1619,11 @@ function onShareStatus(msg: string, isErr = false) {
         </div>
       </div>
       <div v-else class="intro real" :class="{ long: (tree.nickname?.length ?? 0) > 10 || (tree.greeting?.length ?? 0) > 38 }">
-        <div class="eyebrow"><i />{{ owner ? '我的冬枝' : '冬日来信' }}<i /></div>
+        <button v-if="canEditTree" class="space-scope" aria-haspopup="dialog" @click="editSpace('access')">
+          <ShieldCheck/>{{ tree.visibility === 'private' ? '私密圣诞树' : tree.visibility === 'public' ? (tree.collectiveOptIn ? '公开 · 已加入共生' : '公开圣诞树') : '链接访问' }}
+          <span>{{ tree.visibility === 'private' ? '访客不可见' : tree.accepting ? '正在收信' : '已暂停收信' }}</span><ChevronRight/>
+        </button>
+        <div v-else class="eyebrow"><i />{{ tree.deviceAccess ? '授权阅读' : '冬日来信' }}<i /></div>
         <h1>{{ titleOf(tree) }}</h1>
         <p>{{ tree.greeting || (tree.accepting ? '想收到你的一封冬日来信。' : '欢迎来看看这棵冬枝。') }}</p>
         <div v-if="locked && tree.opensAt" class="opening-time">
@@ -1553,13 +1634,15 @@ function onShareStatus(msg: string, isErr = false) {
         <p v-if="!verified" class="warning">链接缺少正确的公钥指纹，已暂停发布。请向树主索取完整链接。</p>
         <div class="hero-actions">
           <button v-if="tree.deviceAccess" class="cta" @click="modal('keys')"><MonitorSmartphone/>阅读设备</button>
-          <button v-else-if="owner" class="cta" @click="modal('share')"><Share2 />邀请朋友</button>
+          <button v-else-if="owner" class="cta" @click="modal('share')">
+            <component :is="tree.visibility==='private' ? LockKeyhole : Share2"/>{{ tree.visibility==='private' ? '分享设置' : tree.accepting ? '邀请朋友' : '分享这棵树' }}
+          </button>
           <button v-else class="cta" @click="compose" :disabled="!verified || !tree.accepting"><component :is="tree.accepting ? MailPlus : MailX" />{{ tree.accepting ? '挂个祝福' : '暂停收信中' }}</button>
           <button v-if="owner" class="outline" @click="modal('inbox')"><Mail />我的信箱</button>
           <button v-else class="outline" @click="anotherTree"><Sprout />我也种一棵</button>
         </div>
         <div v-if="owner && !tree.deviceAccess" class="tools">
-          <button @click="modal('edit')"><PencilLine />空间设置</button>
+          <button @click="editSpace()"><PencilLine />空间设置</button>
           <button @click="modal('card')"><KeyRound />密钥</button>
           <button v-if="tree.accepting" @click="compose"><MailPlus />挂个祝福</button>
           <button v-else @click="modal('share')"><MailX />已暂停收信</button>
@@ -1617,7 +1700,7 @@ function onShareStatus(msg: string, isErr = false) {
         :key="editing ? 'edit' : panel"
         :tree="editing ? tree : null"
         :start="current.style"
-        :settings="editEffects"
+        :start-section="editStart"
         :sample="demo.wishes"
         :page="shownPage"
         :busy="busy"
@@ -1775,7 +1858,7 @@ function onShareStatus(msg: string, isErr = false) {
         <button class="minor block" @click="close">{{ fresh ? '进入我的树' : '完成' }}<ArrowRight /></button>
       </div>
       <ShareSheet
-        v-else-if="panel === 'share' && tree"
+        v-else-if="panel === 'share' && tree && canEditTree"
         :tree="tree"
         :url="url"
         :page="shownPage"
@@ -1785,10 +1868,11 @@ function onShareStatus(msg: string, isErr = false) {
         @copy="(v, label) => copy(v, false, false, label)"
         @open-poster="exportPoster"
         @toggle-receiving="receiving"
+        @edit-access="editSpace('access')"
         @renew="renew"
         @status="onShareStatus"
       />
-      <PosterStudio v-else-if="panel === 'poster' && tree && owner" :tree="tree" :link="url" :page="shownPage" :scale="treeScale(growthProgress)" :local="local" @back="modal('share')" />
+      <PosterStudio v-else-if="panel === 'poster' && tree && canEditTree && tree.visibility !== 'private'" :tree="tree" :link="url" :page="shownPage" :scale="treeScale(growthProgress)" :local="local" @back="modal('share')" />
       <Mailbox
         v-else-if="tree && owner && (panel === 'inbox' || (panel === 'read' && fromInbox))"
         v-show="panel === 'inbox'"

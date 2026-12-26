@@ -26,6 +26,7 @@ const emit = defineEmits<{
   copy: [value: string, label?: string]
   openPoster: []
   toggleReceiving: []
+  editAccess: []
   renew: []
   status: [msg: string, isError?: boolean]
 }>()
@@ -44,9 +45,9 @@ const posterError = ref('')
 
 const visibilityLabel = computed(() => {
   const v = props.tree.visibility ?? 'public'
-  if (v === 'private') return '私密圣诞树（访客不能通过链接进入）'
-  if (v === 'unlisted') return '链接访问。拿到链接的人和已加入小镇的同镇成员都可访问。'
-  return '公开圣诞树。链接可转发，加入小镇或参加共生之树后还可从那里进入。'
+  if (v === 'private') return '私密圣诞树。只有树主和已授权的阅读设备可以查看，访客无法进入或寄信。'
+  if (v === 'unlisted') return '链接访问。持有下方访问链接的人都能查看和转发。加入小镇后，同镇成员也能拜访；这棵树不会列入共生之树。'
+  return '公开圣诞树。持有下方访问链接的人都能查看和转发。有权访问这座小镇的访客也能拜访；加入共生之树需在空间设置中另行开启。'
 })
 
 // Pre-render and cache the 1200x1920 PNG poster & File ahead of click so
@@ -179,16 +180,11 @@ async function quickSavePoster() {
 <template>
   <div class="simple share-sheet">
     <h2>{{ tree.visibility === 'private' ? '分享设置' : tree.accepting ? '邀请朋友来挂祝福' : '分享这棵冬枝' }}</h2>
-    <p v-if="local" class="notice">本地预览 · 链接和二维码仅本机可用，其他设备暂时无法访问。</p>
-    <p v-if="tree.visibility === 'private'" class="notice">如需邀请访客，请先在「空间设置」点「下一步」，调整访问权限。</p>
-    <p v-else class="hint">请用下方链接或二维码邀请朋友。浏览器地址是树主管理页，访客无法用它看树。</p>
-    <p class="hint">{{ visibilityLabel }}</p>
-
-    <label v-if="tree.visibility === 'private'">公开链接
-      <input :value="url" readonly aria-describedby="private-share">
-    </label>
-    <p v-if="tree.visibility === 'private'" id="private-share" class="hint">当前链接已停用。改为允许链接访问后，旧链接会重新生效。如不想继续使用，可在下方重置。</p>
+    <p v-if="local && tree.visibility !== 'private'" class="notice">本地预览 · 链接和二维码仅本机可用，其他设备暂时无法访问。</p>
+    <p class="hint">{{ visibilityLabel }} <button type="button" class="link" :disabled="busy" @click="emit('editAccess')">调整访问权限</button></p>
+    <p v-if="tree.visibility === 'private'" class="notice">分享链接已停用。重新允许访客访问后，原链接会恢复使用。若不希望旧链接生效，可先在下方重置。</p>
     <template v-else>
+    <p class="hint">请用下方链接或二维码分享。浏览器地址是树主管理页，访客无法用它看树。</p>
     <div v-if="caps.canShare" class="native-share-row">
       <button type="button" class="primary block" :disabled="busy" @click="onSystemShare">
         <Share2 />系统分享
@@ -210,7 +206,7 @@ async function quickSavePoster() {
       <p>可点右上角 <b>···</b> 直接转发给微信好友或朋友圈；若需调起系统分享或直接下载高清原图，请选择「在浏览器打开」，或点击下方「生成海报」后长按保存图片。</p>
     </div>
 
-    <label>公开链接
+    <label>访问链接
       <input :value="url" readonly @focus="($event.target as HTMLInputElement).select()">
     </label>
 
@@ -219,7 +215,7 @@ async function quickSavePoster() {
     </label>
 
     <div class="share-grid">
-      <button type="button" class="primary" @click="emit('copy', url, '已复制公开链接')"><Copy />复制链接</button>
+      <button type="button" class="primary" @click="emit('copy', url, '已复制访问链接')"><Copy />复制链接</button>
       <button type="button" class="minor" @click="emit('copy', inviteCopy, '已复制邀请文案')"><MessageSquareQuote />复制邀请文案</button>
       <button type="button" class="minor" :disabled="busy" @click="emit('openPoster')"><ImageIcon />{{ busy ? '生成中…' : '生成海报' }}</button>
       <button type="button" class="minor" :disabled="busy || preparingPoster" @click="quickSavePoster"><Download />{{ preparingPoster ? '准备中…' : '保存海报' }}</button>
@@ -244,11 +240,12 @@ async function quickSavePoster() {
     <div class="receipt-state">
       <component :is="tree.accepting ? MailCheck : MailX" />
       <div>
-        <b>{{ tree.accepting ? '正在接收祝福' : '已暂停收信' }}</b>
-        <p>{{ tree.accepting ? '暂停后仍可查看已有祝福。' : '恢复后，能访问这棵树的朋友可以挂祝福。' }}</p>
+        <b>{{ !tree.accepting ? '已暂停收信' : tree.visibility === 'private' ? '仅树主可挂祝福' : '正在接收祝福' }}</b>
+        <p v-if="tree.visibility === 'private'">此开关不改变私密权限。重新开放后，访客须在收信开启时才能寄信。</p>
+        <p v-else>{{ tree.accepting ? '暂停后仍可查看已有祝福。' : '恢复后，能访问这棵树的朋友可以挂祝福。' }}</p>
       </div>
       <button class="link" @click="emit('toggleReceiving')" :disabled="busy">{{ tree.accepting ? '暂停收信' : '恢复收信' }}</button>
     </div>
-    <button class="link" :disabled="busy" @click="emit('renew')"><RefreshCw />重置公开链接</button>
+    <button class="link" :disabled="busy" @click="emit('renew')"><RefreshCw />重置访问链接</button>
   </div>
 </template>

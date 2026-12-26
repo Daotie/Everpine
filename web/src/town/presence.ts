@@ -38,7 +38,33 @@ export type CampState = {
   bonus:number
   error?:'full'|'distance'|'private'|'turn'|'offline'|'seat'
 }
+export type CrewRole='baker'|'server'
+export type CrewAction='bake'|'oven'|'spread'|'serve'|'return'|'brew'|'pour'|'undo'|'again'
+export type CrewOp=CrewRole|CrewAction|'leave'
+export type CrewState={
+  role:CrewRole
+  paired:boolean
+  error?:string
+  again:boolean
+  earned:boolean
+  number:number
+  served:number
+  goal:number
+  missed:number
+  patience:number
+  order:import('./bakery').Order
+  ovens:{recipe:number,elapsed:number}[]
+  readyAt:number
+  burnAt:number
+  plate:number
+  topping:number
+  drink:boolean
+  cups:number
+  brewing:number
+}
+type CrewIntent={op:CrewOp,id:number,order?:number,i?:number}
 type Options = {
+  crew?:(state:CrewState|null,error?:string)=>void
   sites?:SiteCodes
   slug:string
   owner:Keys
@@ -49,14 +75,41 @@ type Options = {
 }
 
 // Each visit starts hidden. No browser storage, media permissions or precise location data.
-export function createPresence({slug,owner,sample,update,status,camp,sites}:Options){
+export function createPresence({slug,owner,sample,update,status,camp,sites,crew}:Options){
   const url='/api/villages/'+encodeURIComponent(slug)+'/presence'
   const headers={Authorization:'Bearer '+owner.token,'Content-Type':'application/json',Accept:'application/json'}
   let mode:PresenceVisibility='hidden',disposed=false
   let session='',seq=0,nextAt=0,failures=0,timer=0
+  // Keep the last authorized roster so the server can acknowledge an
+  // unchanged snapshot without sending it over the wire again. The digest is
+  // only a transport hint. The server still rebuilds and authorizes peers on
+  // every pulse before deciding whether to omit the array.
+  let peersDigest='',cachedPeers:PresencePeer[]=[]
   let active:AbortController|undefined
   let pending:{action:CampAction,id:number,activity?:CampActivity,until:number,sent:boolean}|undefined
   let actionId=0
+  let counter:CrewIntent|undefined,crewUntil=0,atCounter=false
+  // Only one activity can own a seat. Keep its release separate from the
+  // next choice, even if the previous join is still awaiting a response.
+  let release:{camp?:{action:'leave',id:number,activity?:CampActivity},crew?:CrewIntent}|undefined
+  function leaveCounter(){
+    if(atCounter||crewUntil)release={crew:{op:'leave',id:++actionId}}
+    atCounter=false
+    counter=undefined
+    crewUntil=0
+  }
+  function leaveCamp(activity?:CampActivity){
+    if(seatUntil||pending?.sent)release={camp:{action:'leave',id:++actionId,activity:activity??pending?.activity??currentActivity}}
+    seatUntil=0
+    pending=undefined
+  }
+  function resetCounter(error?:string){
+    const show=atCounter||counter&&counter.op!=='leave'
+    counter=undefined
+    crewUntil=0
+    atCounter=false
+    if(show)crew?.(null,error)
+  }
   let campVisible=false
   let seatUntil=0
   let currentActivity:CampActivity='fire'
@@ -73,16 +126,23 @@ export function createPresence({slug,owner,sample,update,status,camp,sites}:Opti
       signal,keepalive:!signal,
     })
   }
-  function leave(){
+  function leave(error?:'offline'){
+    const activity=pending?.activity
     pending=undefined
+    release=undefined
+    seatUntil=0
+    resetCounter('offline')
     if(!session)return
     active?.abort()
     active=undefined
     void request({session,seq:++seq,mode:'hidden'}).catch(()=>{})
     session=''
-    nextAt=failures=seq=actionId=0
+    peersDigest=''
+    cachedPeers=[]
+    nextAt=seq=actionId=0
+    if(!error)failures=0
     update([],false)
-    resetCamp()
+    resetCamp(error,activity)
   }
   function pause(){
     window.clearInterval(timer)
@@ -97,35 +157,69 @@ export function createPresence({slug,owner,sample,update,status,camp,sites}:Opti
     if(!session){
       session=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
     }
+    // A timed-out scoring action may already have reached the server. Retire
+    // the whole session so no stale participant is renewed by later pulses.
+    if((pending?.sent&&performance.now()>pending.until)||(crewUntil&&performance.now()>crewUntil)){
+      leave('offline')
+      return
+    }
     const controller=new AbortController()
     active=controller
     const timeout=window.setTimeout(()=>controller.abort(),6500)
     const {x,z,yaw,action,look:{hair,coat,scarf,face}}=pose
-    const position={x:Math.round(x*10)/10,z:Math.round(z*10)/10,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),action,look:{hair,coat,scarf,face}}
+    // The API stores yaw at two decimals. Quantize before JSON encoding so a
+    // heartbeat does not carry redundant IEEE-754 digits.
+    const normalizedYaw=Math.atan2(Math.sin(yaw),Math.cos(yaw))
+    const position={x:Math.round(x*10)/10,z:Math.round(z*10)/10,yaw:Math.round(normalizedYaw*100)/100,action,look:{hair,coat,scarf,face}}
     // Six people on the same connection stay below the shared 360/minute limit.
     nextAt=performance.now()+1200
     if(pending&&performance.now()>pending.until){
       const expired=pending;pending=undefined
       if(expired.action==='join')resetCamp('offline',expired.activity)
     }
-    const sent=pending
+    const barrier=release
+    const intent=barrier?barrier.crew:counter
+    const sent=barrier||intent?undefined:pending
     // Queueing behind an in-flight heartbeat must not consume the retry window.
     // Bound replays to less than the server's 10 s command deduplication TTL.
     if(sent&&!sent.sent){
       sent.sent=true
       sent.until=performance.now()+8500
     }
-    const command=sent?{action:sent.action,id:sent.id,activity:sent.activity}:undefined
+    if(intent&&!barrier&&!crewUntil)crewUntil=performance.now()+8500
+    const command=barrier?.camp??(sent?{action:sent.action,id:sent.id,activity:sent.activity}:undefined)
     let code=0
     try {
-      const response=await request({session,seq:++seq,mode,pose:position,camp:command,sites},controller.signal)
+      const requestedDigest=peersDigest
+      const response=await request({session,seq:++seq,mode,pose:position,camp:command,sites,crew:intent,...(requestedDigest?{peerDigest:requestedDigest}:{})},controller.signal)
       code=response.status
       if(!response.ok)throw Error()
-      const {peers,camp:state}=await response.json()
-      if(!Array.isArray(peers))throw Error()
+      const payload=await response.json()
+      const responseDigest=typeof payload?.peersDigest==='string'&&/^[a-f0-9]{64}$/i.test(payload.peersDigest)?payload.peersDigest:''
+      const peers=payload?.peers
+      // New servers return peers:null when the freshly authorized roster has
+      // the requested digest. Older servers keep returning an array, which is
+      // accepted unchanged for a rolling deployment.
+      let visiblePeers:PresencePeer[]
+      if(Array.isArray(peers)){
+        visiblePeers=peers as PresencePeer[]
+        cachedPeers=visiblePeers
+      }else if(peers===null&&requestedDigest&&responseDigest===requestedDigest){
+        visiblePeers=cachedPeers
+      }else throw Error()
+      if(responseDigest)peersDigest=responseDigest
+      const state=payload?.camp,shared=payload?.crew
       if(controller!==active||document.hidden||controller.signal.aborted)return
       if(!sample()){leave();return}
       failures=0
+      if(barrier!==release){update(visiblePeers,true);return}
+      release=undefined
+      if(intent===counter&&(atCounter||intent)){
+        counter=undefined
+        crewUntil=0
+        atCounter=!!shared?.role
+        crew?.(atCounter?shared:null,shared?.error)
+      }
       // Only a previously confirmed participant can rejoin after the 10 s
       // roster TTL. Ask for a free seat once. Never replay a scoring action.
       if(sent===pending&&mode==='village'&&seatUntil>performance.now()&&
@@ -133,10 +227,10 @@ export function createPresence({slug,owner,sample,update,status,camp,sites}:Opti
         state.activity===currentActivity&&(!state.error||state.error==='seat')){
         seatUntil=0
         pending={action:'join',activity:currentActivity,id:++actionId,until:performance.now()+12000,sent:false}
-        update(peers,false)
+        update(visiblePeers,false)
         return
       }
-      update(peers,true)
+      update(visiblePeers,true)
       if(sent===pending){
         pending=undefined
         seatUntil=state?.seat>=0?performance.now()+25000:0
@@ -150,15 +244,13 @@ export function createPresence({slug,owner,sample,update,status,camp,sites}:Opti
       // cancelling a pending join. Give one transient failure a bounded retry
       // with the same command id before releasing the player's seat.
       if((!failures||seatUntil>performance.now())&&(code===0||code>=500||code===200)&&
-        (seatUntil>performance.now()||pending?.action==='join')&&pending?.action!=='leave'){
+        (seatUntil>performance.now()||pending?.action==='join'||atCounter||!!counter||!!release)){
         failures++
         update([],false)
         nextAt=performance.now()+1200
         return
       }
-      const failedActivity=pending?.activity
-      pending=undefined
-      update([],false);resetCamp('offline',failedActivity)
+      leave('offline')
       if([401,403,404].includes(code)){
         setVisibility('hidden')
         status?.('同屏已暂停，请重新确认小镇成员身份')
@@ -189,12 +281,27 @@ export function createPresence({slug,owner,sample,update,status,camp,sites}:Opti
   window.addEventListener('pageshow',resume)
   return {
     setVisibility,
+    crew(op:CrewOp,order?:number,i?:number){
+      if(disposed||mode!=='village'||document.hidden||!sample())return false
+      if(op==='leave'){leaveCounter();if(release)void pulse();return true}
+      if(counter)return false
+      if(op==='baker'||op==='server'){
+        leaveCamp()
+        leaveCounter()
+      }else if(!atCounter)return false
+      // Send exactly one intent per heartbeat. A lost response retries the same id.
+      counter={op,id:++actionId,order,i}
+      void pulse()
+      return true
+    },
     camp(action:CampAction,activity?:CampActivity){
       if(disposed)return
       if(mode!=='village'){resetCamp('private',activity);return}
       if(document.hidden||!sample()){resetCamp('offline',activity);return}
-      // One intent in flight. A leave supersedes an unacknowledged join or feed.
-      if(pending&&action!=='leave'&&!(action==='join'&&pending.action==='leave'))return
+      if(action==='leave'){leaveCamp(activity);if(release)void pulse();return}
+      if(pending)return
+      if(action==='join')leaveCounter()
+      else if(counter||atCounter||release)return
       if(action!=='feed')seatUntil=0
       pending={action,activity,id:++actionId,until:performance.now()+12000,sent:false}
       void pulse()

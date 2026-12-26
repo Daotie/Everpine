@@ -77,8 +77,9 @@ test('访问权限后端强制校验：链接访问与私密圣诞树', async ({
   await click(page, '下载恢复卡')
   await click(page,'我已保存恢复凭据')
   await click(page, '进入我的树')
-  await click(page, '邀请朋友')
-  await expect(page.getByLabel('公开链接', { exact: true })).toHaveCount(0)
+  await expect(button(page, '邀请朋友')).toHaveCount(0)
+  await click(page, '分享设置')
+  await expect(page.getByLabel('访问链接', { exact: true })).toHaveCount(0)
   const ownerTree = await (await request.get('/api/mine/' + id, { headers:{ Authorization: 'Bearer '+token } })).json()
   const link = new URL('/t/' + ownerTree.share, page.url()).href
   const sharePath = new URL(link).pathname
@@ -127,7 +128,7 @@ test('14 款信纸主题、默认私密与隐藏字数、E2EE v3 加密信纸与
   await click(page,'我已保存恢复凭据')
   await click(page, '进入我的树')
   await click(page, '邀请朋友')
-  const link = await page.getByLabel('公开链接', { exact: true }).inputValue()
+  const link = await page.getByLabel('访问链接', { exact: true }).inputValue()
   await click(page, '关闭')
 
   const guest = await browser.newPage({ viewport: { width: 1280, height: 900 } })

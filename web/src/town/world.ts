@@ -9,6 +9,8 @@ import {type Plan} from './plan'
 import {forecast,winterSky} from './weather'
 import {localOff,lowPower,reduced} from '../scene'
 import {traveller} from './traveller'
+import {townsfolk} from './npcView'
+import type {NpcEncounter,NpcVisit} from './npc'
 import {neighbours,elevation as standingHeight} from './neighbours'
 import {outfit,iceCircuit,sameLook,type Outfit,type Neighbour,type Activity} from './wardrobe'
 import {footpath,doorstep} from './footpath'
@@ -16,7 +18,7 @@ import {steerBlend} from './thumbstick'
 import {walk,finishStreets} from './roads'
 import type {Point} from './land'
 
-type Pick={kind:string;target?:HitTarget;slot?:number;item?:string}
+type Pick={kind:string;target?:HitTarget;slot?:number;item?:string;npc?:number;peerId?:string}
 type Options={
  getResidents:(slots:number[])=>Promise<Resident[]>
  pick:(hit:Pick)=>void
@@ -29,6 +31,9 @@ type Options={
  resting?:()=>boolean
  walking:(slot:number)=>void
  overview:(active:boolean)=>void
+ nameTags?:Map<string,HTMLElement>
+ onNpc?:(npc:NpcEncounter)=>void
+ onStreet?:(list:NpcEncounter[])=>void
  onDepart?:()=>void
  onAction?:(a:Activity)=>void
  look?:Outfit
@@ -112,7 +117,8 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
  }
  const feet={x:0,z:5},stick=new T.Vector2(),smoothed=new T.Vector2(),keys=new Set<string>()
  let route:Point[]=[],goal=-1,near=-1,overview=false,turn=.25,walking=false
- scene.add(actor.root,peers.root)
+ const locals=townsfolk(p,spots,low,hooks.onStreet)
+ scene.add(actor.root,peers.root,locals.root)
  let portrait:ReturnType<typeof outfitPreview>|undefined
  function previewOutfit(show:boolean){
   portrait?.dispose()
@@ -345,6 +351,59 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
   targetWidth=clamp(targetWidth,16,24)
   targetAngle+=Math.atan2(sin(lot.yaw+.48-targetAngle),cos(lot.yaw+.48-targetAngle))
  }
+ // Stop beside a neighbour. Sitters, skaters and rounded presence coordinates
+ // need not be valid targets on foot. Only use walkable public ground.
+ function meet(target:Point,done?:()=>void){
+  if(room||!paths.within(target,1))return false
+  changeView(false);cancelWalk();velocity.set(0,0);selected=-1
+  // For a shared performance stand side by side, so a badge or a piano
+  // never obscures the player's face. Companions approach from behind.
+  const heading=Math.atan2(feet.x-target.x,feet.z-target.z)
+  const yaw=done?targetAngle+(sin(heading-targetAngle)<0?-1:1)*Math.PI/2:heading
+  const finish=()=>{
+   turn=Math.atan2(target.x-feet.x,target.z-feet.z)
+   aim(feet.x,feet.z);targetWidth=level();done?.()
+  }
+  if(distance(target)<2&&distance(target)>.95&&(!done||Math.abs(cos(heading-targetAngle))<.35)){finish();return true}
+  for(const radius of [done?2.08:1.65,2.4,3.8,5.5,7.5,9.5]){
+   for(let i=0;i<16;i++){
+    const end=walk(target,yaw+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/8,radius)
+    if(!paths.free(end)||paths.nearby(end)>=0)continue
+    if(distance(end)<32&&tween()){
+     route=paths.find(feet,end)
+     if(route.length){arrived=finish;dirty=true;return true}
+    }
+    // Same long-trip transfer as the house and venue shortcuts. Never enter a room.
+    if(tween())canvas.animate?.([{opacity:.32},{opacity:1}],{duration:480})
+    Object.assign(feet,end);finish();focus.copy(desired)
+    return true
+   }
+  }
+  return false
+ }
+ // Keep names out of the photo canvas. Place a bounded number of keyboard
+ // targets above the interpolated avatars, without reading DOM layout per frame.
+ const point=new T.Vector3()
+ function placeNames(){
+  const tags=hooks.nameTags
+  if(!tags?.size)return
+  const placed:Point[]=[]
+  for(const [id,tag] of tags){
+   const person=peers.root.children.find(n=>n.userData.peerId===id)
+   if(!person||overview||width>48){tag.style.visibility='hidden';continue}
+   point.copy(person.position)
+   point.y+=2.2
+   point.project(camera)
+   const x=Math.round((1+point.x)*w/2)
+   let z=Math.round((1-point.y)*h/2)-19
+   const base=z
+   while(z>base-100&&placed.some(p=>Math.abs(p.x-x)<112&&Math.abs(p.z-z)<34))z-=34
+   if(z<=base-100||z<60||z>h-50||x<35||x>w-35){tag.style.visibility='hidden';continue}
+   placed.push({x,z})
+   tag.style.translate='calc('+x+'px - 50%) calc('+z+'px - 50%)'
+   tag.style.visibility='visible'
+  }
+ }
  function drawMap(){
   const c=atlas.getContext('2d')!,k=map.width/(2*mapRange)
   if(!painted){
@@ -367,6 +426,10 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
   mini.clearRect(0,0,map.width,map.height)
   mini.drawImage(atlas,0,0)
   mini.save();mini.setTransform(k,0,0,k,map.width/2,map.height/2)
+  for(const {position} of peers.root.children){
+   mini.beginPath();mini.arc(position.x,position.z,6/k,0,Math.PI*2)
+   mini.fillStyle='#56e3f7';mini.fill();mini.strokeStyle='#17465a';mini.lineWidth=2/k;mini.stroke()
+  }
   const lot=p.lots[selected]
   if(lot){mini.fillStyle='#ffbf57';mini.beginPath();mini.arc(lot.x,lot.z,8/k,0,Math.PI*2);mini.fill()}
   mini.beginPath();mini.arc(feet.x,feet.z,9/k,0,Math.PI*2)
@@ -399,7 +462,7 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
   const dt=Math.min(.3,(now-last)*.001);last=now
   const motion=tween(),k=motion?1-Math.exp(-dt*8):1
   const pitch=room?.76:overview?1.31:.63
-  if(!motion&&!dirty&&!walking&&!route.length&&!keys.size&&!stick.lengthSq()&&focus.equals(desired)&&angle===targetAngle&&width===targetWidth&&pitch===elevation&&boost<=0&&velocity.lengthSq()<.0001&&now-lastMap<30000)return
+  if(!motion&&!dirty&&!walking&&!route.length&&!keys.size&&!stick.lengthSq()&&focus.equals(desired)&&angle===targetAngle&&width===targetWidth&&pitch===elevation&&boost<=0&&velocity.lengthSq()<.0001&&now-lastMap<(room?30000:1000))return
   dirty=false
   if(motion)clock+=dt
   if(!room)locomotion(dt,motion)
@@ -429,6 +492,8 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
   if(room){room.animate(angle,clock,motion);lastMap=now}
   else{
    refresh()
+   if(locals.draw(now,dt,clock,motion,focus,feet))dirty=true
+   placeNames()
    area?.square.update(clock,overview)
    area?.animate(clock,night,boost+(front.eve&&!localOff.lights?.25+.15*Math.sin(clock):0))
    if(!motion||now-lastMap>125){drawMap();lastMap=now}
@@ -458,7 +523,8 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
   hit(e)
   const target=room?.root||area?.root
   if(!target)return {kind:''}
-  for(const h of ray.intersectObject(target,true)){
+  const targets=room?[target]:[target,locals.root,peers.root]
+  for(const h of ray.intersectObjects(targets,true)){
    let o:T.Object3D|null=h.object
    const info:Pick={kind:''}
    while(o){
@@ -466,6 +532,8 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
     const pt=o.userData.target||o.userData.site||(h.instanceId!=null?o.userData.props?.[h.instanceId]:undefined)
     if(pt)return {kind:pt.kind,target:pt}
     if(o.name==='frozen-brook')return {kind:'lake',target:spots.find(s=>s.kind==='lake')}
+    if(o.userData.peerId)return {kind:'peer',peerId:o.userData.peerId}
+    if(o.userData.npc!=null)return {kind:'npc',npc:o.userData.npc}
     if(o.userData.item){info.item=o.userData.item;info.kind='item'}
     info.kind ||= o.userData.kind||''
     if(o.userData.slot!=null)info.slot=o.userData.slot
@@ -535,9 +603,18 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
     else hooks.move(next)
    }
    else {cancelDrag();hooks.notice('这里放不下，换个位置试试')}
-  }else if(!moved){cancelDrag();hooks.pick(down)}
+  }else if(!moved){
+   cancelDrag()
+   if(down.npc!==undefined&&!room){
+    const npc=locals.read(down.npc)
+    if(npc&&hooks.controls())hooks.onNpc?.(npc)
+   }else hooks.pick(down)
+  }
   if(e.timeStamp-lastTouch>100)velocity.set(0,0)
  }
+ // Picking is handled on pointerup. A synthesized touch click can otherwise
+ // land on the newly opened sheet and immediately choose an option.
+ canvas.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault()},{...opt,passive:false})
  canvas.addEventListener('pointerup',release,opt);canvas.addEventListener('pointercancel',release,opt)
  canvas.addEventListener('lostpointercapture',release,opt)
  canvas.addEventListener('keydown',e=>{
@@ -575,7 +652,7 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
  return {reset,locate,approach,changeView,joystick,cancelWalk,atDoor:(i:number)=>!overview&&near===i&&!route.length,zoom,rotate:(delta:number)=>targetAngle+=delta,light:()=>boost=1,setTime:(v:typeof phase)=>{phase=v;dirty=true},
   inside(data:Home,edit:boolean,chosen:string,fire:boolean){
    if(area)area.root.visible=false
-   actor.root.visible=false;peers.root.visible=false;showPeers([])
+   actor.root.visible=false;peers.root.visible=false;locals.root.visible=false;showPeers([])
    cancelDrag()
    const entering=!room,change=editing!==edit
    panel=data;editing=edit;dirty=true
@@ -589,10 +666,11 @@ export function world(canvas:HTMLCanvasElement,map:HTMLCanvasElement,p:Plan,hook
    if(room)dispose(room.root)
    room=undefined;panel=undefined;editing=false;drag=undefined;dirty=true
    if(area)area.root.visible=true
-   actor.root.visible=true;peers.root.visible=true
+   actor.root.visible=true;peers.root.visible=true;locals.root.visible=true
    locate(slot);focus.copy(desired);width=11;refresh(true)
   },
-  siteCodes,seat,travel,destination,useFurniture(id:string,look?:Outfit){room?.use(id,look);dirty=true},
+  street(snapshot:{now:number,visits:NpcVisit[]}){locals.sync(snapshot);dirty=true},
+  siteCodes,seat,travel,destination,meet,useFurniture(id:string,look?:Outfit){room?.use(id,look);dirty=true},
   flash(place:Place){const pt=spots.find(s=>s.kind===place);if(pt){area?.square.glow(pt,clock);dirty=true}},
   dress,previewOutfit,stage,sample:sampleAvatar,showPeers,pauseInput:interrupt,
   photo(){

@@ -15,6 +15,12 @@ for(const seed of ['river','frost','spruce','v-0000000001','v2-river','v2-frost'
  assert(!routes.free({x:0,z:-2}))
  assert(!routes.free({x:3.35,z:5.1}))
  assert(!routes.free({x:501,z:0}))
+ // Companions near a corner can stand outside the inscribed circle.
+ const corner={x:499,z:-499}
+ assert(routes.free(corner)&&routes.within(corner,1))
+ assert(routes.within({x:-500.1,z:500},1))
+ assert(!routes.within({x:502,z:0},1))
+ assert(!routes.within({x:NaN,z:0},1))
  let tested=0
  for(const lot of town.lots){
   const destination=doorstep(lot), gate=walk(lot,lot.yaw,8.35)

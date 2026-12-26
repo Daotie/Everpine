@@ -15,6 +15,7 @@ export type BakeryView={
  paused:boolean
  brewing?:number
  cups?:number
+ tools?:readonly boolean[]
 }
 const walnut=0x6a3631,coffee=0x452a29,butter=0xffd992
 const {cos,sin,PI}=Math
@@ -162,6 +163,18 @@ function milkPot(root:Group){
   }
  })
  b.finish(pot,'kettle')
+ // Brass expansion band, second counter and two enamel cup symbols.
+ const band=new Carving()
+ band.pot(0,.239,0,.718,.712,.14,teal,20)
+ for(const h of [.172,.306])band.pot(0,h,0,.724,.724,.036,brass,20)
+ for(const x of [-.35,.35]){
+  band.at(x,-.034,.63,x*.7,()=>{
+   band.box(0,0,.018,.253,.251,.04,spruce,.053)
+   band.box(-.015,.009,.05,.101,.117,.037,ivory,.01)
+   band.rod([.022,.028,.064],[.063,.028,.064],.023,ivory)
+  })
+ }
+ const twin=band.finish(pot,'double kettle')!
  const level=new Carving(),stream=new Carving(),shaft=new Carving(),lever=new Carving()
  shaft.rod([0,0,0],[-1,0,0],.07,brass)
  lever.rod([0,.063,0],[0,-.154,0],.082,brass)
@@ -184,7 +197,8 @@ function milkPot(root:Group){
   pour.position.set(-reach,height-.125,.02)
   pour.scale.y=height-.1+gap/scale
  },update(s:BakeryView,t:number){
-  const progress=s.brewing?1-s.brewing/3:(s.cups??0)*.5
+  twin.visible=!!s.tools?.[2]
+  const progress=s.brewing?1-s.brewing/3:(s.cups??0)/(twin.visible?2:1)
   boil(t,!!s.brewing)
   gauge.visible=progress>0
   gauge.scale.y=progress
@@ -206,6 +220,11 @@ function oven(root:Group,n:number){
  }
  b.box(-.19,.18,.851,1.3,.04,.27,brass,.018)
  b.finish(group,'enamel')
+ const lining=new Carving()
+ lining.box(-.19,.176,.936,1.31,.086,.2,0xf17837,.035)
+ for(const x of [-.8,.42])lining.box(x,.193,.986,.087,.134,.143,brass,.025)
+ for(let j=0;j<5;j++)lining.box(-.59+j*.2,.182,1.04,.117,.044,.014,ivory,.008)
+ const liner=lining.finish(group,'insulated rack',.24)!
  const lamp=new Carving()
  lamp.box(-.19,.44,.801,1.225,.5,.022,0x672c1a,.08)
  const glow=lamp.finish(group,'heat',.2)!
@@ -219,6 +238,7 @@ function oven(root:Group,n:number){
  return {group,update(o:BakeryView['ovens'][number],s:BakeryView,t:number){
   group.visible=!!o
   if(!o)return
+  liner.visible=!!s.tools?.[1]
   const ready=o.elapsed>=s.readyAt,over=o.elapsed>=s.burnAt
   const rise=Math.min(1,o.elapsed/s.readyAt)
   glow.material.emissive.set(ready&&!over?0x379b59:0x9c4016)
@@ -285,6 +305,17 @@ function serving(root:Group){
  porcelain.turn(0,0,0,[[.943,.16],[.92,.16]],teal,40,
   (a,r,h)=>[1.19*r*cos(a),h,.86*r*sin(a)])
  porcelain.finish(tray,'china')
+ // A matching copper carrier lives under the serving plate. The insulated
+ // racks stay in the ovens, where they actually extend the pickup window.
+ const base=new Carving()
+ base.box(0,-.093,0,2.38,.13,1.72,walnut,.065)
+ base.box(0,-.012,0,2.41,.054,1.76,brass,.024)
+ base.box(0,.023,0,2.33,.034,1.663,teal,.016)
+ for(const x of [-1.25,1.25]){
+  base.box(x,.129,0,.145,.16,.88,brass,.07)
+  base.box(x,.157,0,.165,.141,.624,walnut,.041)
+ }
+ const carrier=base.finish(tray,'insulated tray')!
  const food=marker(tray,'food',0,.19,0)
  food.scale.setScalar(1.34)
  const loaves=[0,1,2].map(i=>{
@@ -314,6 +345,7 @@ function serving(root:Group){
  function update(s:BakeryView,t:number,reduced:boolean,width:number,d?:Carry){
   const scale=Math.min(1.92,width*.12)
   const size=Math.min(1.78,width*.18)
+  carrier.visible=!!s.tools?.[1]
   const lifting=d?.kind==='plate'
   tray.scale.setScalar(scale*(lifting?.82:1))
   tray.rotation.x=.71
